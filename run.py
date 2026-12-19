@@ -15,7 +15,7 @@ if __name__ == "__main__":
         log_level=(os.environ.get("LOG_LEVEL") or "INFO").lower(),
         proxy_headers=True,               # 信任 Railway 传入的 X-Forwarded-*
         forwarded_allow_ips="*",
-        ws="websockets",                  # WebSocket 透传后端
+        ws="auto",                        # WebSocket 透传后端（自动选 websockets 实现；uvicorn 0.58 起 websockets 已弃用）
         root_path=os.environ.get("ROOT_PATH", ""),
         timeout_keep_alive=30,
         backlog=2048,

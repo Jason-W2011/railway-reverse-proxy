@@ -1,5 +1,6 @@
 # 版本用区间，部署时 pip 会装当前最新兼容版。
-# 已在以下组合上跑通 selftest.py 全部 59 项：
+# 已在以下组合上跑通 selftest.py 全部 129 项：
+#   python 3.12 / fastapi 0.168 / starlette 1.11 / httpx 0.29 / uvicorn 0.58 / websockets 17.4
 #   python 3.12 / fastapi 0.116 / starlette 0.46 / httpx 0.28 / uvicorn 0.34 / websockets 15.0
 #   python 3.10 / fastapi 0.162 / starlette 1.7 （验证过跨大版本兼容）
 # 若某天新版 FastAPI/Starlette 带来不兼容，把下面改成 == 精确锁定即可。
