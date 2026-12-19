@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>访问密码 · 反向代理</title>
+<style>
+/* 访客解锁页：只回答一个问题——「这是不是你的服务」。
+   机制：表单 GET 回当前路径并附 ?ak=，服务端校验后写 Cookie 并 302 回干净地址。*/
+:root{
+  --bg:#F5F6F8; --panel:#FFFFFF; --ink:#1B1F26; --muted:#6B7280;
+  --line:#E8EAEE; --accent:#2563EB; --accent-ink:#1D4ED8; --field:#FCFCFD;
+  --bad:#E5484D; --bad-ink:#9B1C20; --r:6px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;background:var(--bg);color:var(--ink);
+  font-family:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;
+  display:grid;place-items:center;padding:28px 18px}
+.num{font-variant-numeric:tabular-nums}
+.shell{width:100%;max-width:400px}
+.mark{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.mark i{width:34px;height:34px;flex:none;border-radius:8px;
+  background:linear-gradient(140deg,#4C8DFF,#1E49B8);display:grid;place-items:center;color:#fff}
+.mark b{font-size:15.5px;font-weight:650;letter-spacing:.01em}
+.mark span{display:block;font-size:12px;color:var(--muted);font-weight:400}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  padding:22px 22px 20px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 8px 24px -18px rgba(16,24,40,.28)}
+h1{font-size:21px;font-weight:680;letter-spacing:-.01em;margin-bottom:6px}
+.lead{color:var(--muted);font-size:13.5px;margin-bottom:20px}
+.lead code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;
+  background:#F1F3F6;border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--accent-ink)}
+label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:7px;letter-spacing:.02em}
+.pw{position:relative}
+input[type=password],input[type=text]{width:100%;height:42px;padding:0 42px 0 13px;
+  font:inherit;font-size:15px;color:var(--ink);background:var(--field);
+  border:1px solid var(--line);border-radius:var(--r);outline:none;transition:border-color .12s,box-shadow .12s}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.13);background:#fff}
+.peek{position:absolute;right:4px;top:4px;width:34px;height:34px;border:0;background:none;
+  color:var(--muted);cursor:pointer;display:grid;place-items:center;border-radius:5px}
+.peek:hover{background:#F1F3F6;color:var(--ink)}
+.peek svg{width:18px;height:18px}
+button.go{margin-top:16px;width:100%;height:42px;border:0;border-radius:var(--r);
+  background:var(--accent);color:#fff;font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px;transition:background .12s}
+button.go:hover{background:#1D4ED8}
+button.go svg{width:16px;height:16px}
+.err{display:none;margin-bottom:16px;padding:10px 12px;border-radius:var(--r);
+  background:rgba(229,72,77,.10);border:1px solid rgba(229,72,77,.26);color:var(--bad-ink);font-size:13px}
+.err.on{display:flex;gap:9px;align-items:flex-start}
+.err svg{width:16px;height:16px;flex:none;margin-top:2px}
+.hint{margin-top:16px;padding-top:15px;border-top:1px solid var(--line);
+  color:var(--muted);font-size:12.5px}
+.hint b{color:var(--ink);font-weight:600}
+.foot{margin-top:18px;text-align:center;color:#9AA3B0;font-size:12px}
+.shake{animation:sh .34s cubic-bezier(.36,.07,.19,.97)}
+@keyframes sh{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(2px)}
+ 30%,50%,70%{transform:translateX(-4px)}40%,60%{transform:translateX(4px)}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <div class="mark">
+    <i><svg viewBox="0 0 256 256" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Zm-68-56a12,12,0,1,1-12-12A12,12,0,0,1,140,152Z"/></svg></i>
+    <b>反向代理服务<span>Private Web Reverse Proxy</span></b>
+  </div>
+
+  <section class="card" id="card">
+    <h1>输入访问密码</h1>
+    <p class="lead">这个服务只给知道密码的人使用。密码由服务管理员通过环境变量
+      <code>ACCESS_KEY</code> 下发，验证后会记住在这台设备上。</p>
+
+    <div class="err" id="err">
+      <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM128,56a8,8,0,0,1,8,8v64a8,8,0,0,1-16,0V64A8,8,0,0,1,128,56Zm0,144a12,12,0,1,1,12-12A12,12,0,0,1,128,200Z"/></svg>
+      <span id="errmsg">密码不正确</span>
+    </div>
+
+    <form method="get" id="f" autocomplete="on">
+      <label for="ak">访问密码</label>
+      <div class="pw">
+        <input id="ak" name="ak" type="password" placeholder="••••••••••••" autocomplete="current-password" required autofocus>
+        <button class="peek" type="button" id="peek" aria-label="显示密码">
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/></svg>
+        </button>
+      </div>
+      <button class="go" type="submit">
+        解锁并继续
+        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M184.49,136,100.34,220.14a12,12,0,0,1-17-17L159,128,83.31,52.81a12,12,0,1,1,17-17l84.15,84.16a12,12,0,0,1,.03,16.93Z"/></svg>
+      </button>
+    </form>
+
+    <p class="hint">
+      <b>密码在这里做什么：</b>它只挡外部访客，不改变被代理网站本身的登录方式。
+      解锁后浏览器会拿到一枚 <code>rp_ak</code> Cookie（30 天），之后正常浏览即可。
+    </p>
+  </section>
+
+  <p class="foot">服务管理员请从 <a href="/__rp" style="color:var(--accent-ink)">控制台 /__rp</a> 进入</p>
+</main>
+
+<script>
+(function () {
+  var f = document.getElementById('f'), ak = document.getElementById('ak');
+  var err = document.getElementById('err'), msg = document.getElementById('errmsg');
+  var card = document.getElementById('card');
+
+  // 保留目标页原有的查询参数，只追加 ak；否则 ?ak= 会把站点的参数顶掉
+  f.addEventListener('submit', function () {
+    var sp = new URLSearchParams(location.search);
+    sp.delete('ak'); sp.set('ak', ak.value);
+    f.action = location.pathname + '?' + sp.toString();
+  });
+
+  document.getElementById('peek').addEventListener('click', function () {
+    ak.type = ak.type === 'password' ? 'text' : 'password';
+    ak.focus();
+  });
+
+  // 带 ak 回来却仍看到这一屏 => 密码错了
+  if (location.search.indexOf('ak=') >= 0) {
+    err.classList.add('on');
+    msg.textContent = '密码不正确，请再试一次';
+    card.classList.add('shake');
+    ak.select();
+    setTimeout(function () { card.classList.remove('shake'); }, 400);
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !f.requestSubmit) f.submit(); });
+})();
+</script>
+</body>
+</html>

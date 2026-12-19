@@ -1,0 +1,22 @@
+# Railway 配置（Config as Code）
+# 参考：https://docs.railway.com/reference/config-as-code
+#
+# 仓库里同时存在 Dockerfile 时，Railway 可能优先用 Dockerfile 构建；
+# 两者启动命令一致（python run.py），任选一种都能跑。
+
+[build]
+builder = "NIXPACKS"
+buildCommand = ""
+
+[deploy]
+startCommand = "python run.py"
+healthcheckPath = "/healthz"
+healthcheckTimeout = 120
+restartPolicyType = "ALWAYS"
+restartPolicyMaxRetries = 10
+numReplicas = 1
+sleepApplication = false
+
+# 运行参数请在 Dashboard → Variables 配置（不要提交进仓库）：
+#   ROUTE_DEMO=https://example.com
+#   ACCESS_KEY=<随机字符串>

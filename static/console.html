@@ -1,0 +1,909 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>反代控制台</title>
+<style>
+/* ============ tokens（亮场工作台，密度靠行高不靠塞） ============ */
+:root{
+  --canvas:#F5F6F8; --panel:#FFFFFF; --ink:#1B1F26; --muted:#6B7280; --faint:#9AA3B0;
+  --line:#E8EAEE; --line-2:#F1F3F6;
+  --accent:#2563EB; --accent-ink:#1D4ED8; --accent-soft:#EEF3FE;
+  --ok:#0F9D58; --ok-ink:#0A6B3C; --warn:#E8871A; --warn-ink:#8A4B04; --bad:#E5484D; --bad-ink:#9B1C20;
+  --r:6px; --side:216px; --row:44px; --top:56px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:var(--canvas);color:var(--ink);font-size:14px;line-height:1.6;
+  font-family:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+button{font:inherit;color:inherit;cursor:pointer}
+input,select{font:inherit;color:var(--ink)}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--mono);font-size:12.5px}
+svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round;display:block}
+/* ============ 骨架 / 登录 ============ */
+#boot{padding:64px;max-width:1080px;margin:0 auto}
+.skel{background:linear-gradient(90deg,#EDEFF3 25%,#F6F7F9 37%,#EDEFF3 63%);
+  background-size:400% 100%;animation:sk 1.3s ease-in-out infinite;border-radius:var(--r)}
+@keyframes sk{0%{background-position:100% 50%}100%{background-position:0 50%}}
+#login{position:fixed;inset:0;background:var(--canvas);display:grid;place-items:center;z-index:60;padding:20px}
+.lg{width:100%;max-width:392px;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  padding:26px;box-shadow:0 1px 2px rgba(16,24,40,.05),0 12px 32px -22px rgba(16,24,40,.3)}
+.lg .mk{display:flex;align-items:center;gap:9px;margin-bottom:18px}
+.lg .mk i{width:30px;height:30px;border-radius:7px;background:linear-gradient(140deg,#4C8DFF,#1E49B8);
+  display:grid;place-items:center;color:#fff}
+.lg .mk b{font-size:14.5px;font-weight:640}
+.lg .mk span{display:block;font-size:11.5px;color:var(--faint);font-weight:400}
+.lg h1{font-size:19px;font-weight:670;letter-spacing:-.01em;margin-bottom:5px}
+.lg p.lead{color:var(--muted);font-size:13px;margin-bottom:18px}
+.lg label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:6px}
+.lg input{width:100%;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r);
+  background:#FCFCFD;font-size:14.5px;outline:none}
+.lg input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.13);background:#fff}
+.lg button{margin-top:14px;width:100%;height:40px;border:0;border-radius:var(--r);background:var(--accent);
+  color:#fff;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:7px}
+.lg button:hover{background:var(--accent-ink)}
+.lg .note{margin-top:14px;padding-top:13px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.lg .note code{font-family:var(--mono);font-size:11.5px;background:var(--line-2);padding:1px 4px;border-radius:3px}
+.alert{display:none;margin-bottom:14px;padding:9px 11px;border-radius:var(--r);font-size:12.5px;gap:8px;align-items:flex-start}
+.alert.on{display:flex}
+.alert.e{background:rgba(229,72,77,.10);border:1px solid rgba(229,72,77,.25);color:var(--bad-ink)}
+.alert.w{background:rgba(232,135,26,.12);border:1px solid rgba(232,135,26,.28);color:var(--warn-ink)}
+/* ============ 外壳 ============ */
+.app{display:none;min-height:100vh}
+.app.on{display:block}
+.side{position:fixed;left:0;top:0;bottom:0;width:var(--side);background:var(--panel);
+  border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:20}
+.brand{height:var(--top);display:flex;align-items:center;gap:9px;padding:0 16px;border-bottom:1px solid var(--line)}
+.brand i{width:26px;height:26px;border-radius:6px;background:linear-gradient(140deg,#4C8DFF,#1E49B8);
+  display:grid;place-items:center;color:#fff;flex:none}
+.brand b{font-size:13.5px;font-weight:650}
+.brand span{display:block;font-size:10.5px;color:var(--faint);line-height:1.2}
+nav{padding:10px 8px;flex:1;overflow:auto}
+nav button{width:100%;height:34px;display:flex;align-items:center;gap:9px;padding:0 10px;border:0;
+  background:none;border-radius:var(--r);color:var(--muted);font-size:13.5px;text-align:left}
+nav button:hover{background:var(--line-2);color:var(--ink)}
+nav button.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+nav .grp{font-size:11px;color:var(--faint);letter-spacing:.06em;padding:12px 10px 5px;text-transform:uppercase}
+.side .foot{border-top:1px solid var(--line);padding:10px 14px 12px;font-size:11.5px;color:var(--faint)}
+.side .foot .kv{display:flex;justify-content:space-between;gap:6px;padding:1px 0}
+.side .foot .kv b{color:var(--muted);font-weight:500}
+.logout{margin-top:8px;width:100%;height:30px;border:1px solid var(--line);background:var(--panel);
+  border-radius:var(--r);color:var(--muted);font-size:12.5px;display:flex;align-items:center;justify-content:center;gap:6px}
+.logout:hover{border-color:var(--bad);color:var(--bad-ink);background:rgba(229,72,77,.06)}
+.main{margin-left:var(--side)}
+.top{height:var(--top);background:var(--panel);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:12px;padding:0 20px;position:sticky;top:0;z-index:15}
+.top h2{font-size:17px;font-weight:650;letter-spacing:-.01em}
+.top .sp{flex:1}
+.pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;
+  font-size:12px;background:var(--line-2);color:var(--muted);border:1px solid var(--line)}
+.pill.live{background:rgba(15,157,88,.10);border-color:rgba(15,157,88,.25);color:var(--ok-ink)}
+.pill.ro{background:rgba(232,135,26,.12);border-color:rgba(232,135,26,.28);color:var(--warn-ink)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.btn{height:32px;padding:0 12px;border:1px solid var(--line);background:var(--panel);border-radius:var(--r);
+  font-size:13px;display:inline-flex;align-items:center;gap:6px;color:var(--ink)}
+.btn:hover{background:var(--line-2);border-color:#DDE1E8}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.pri:hover{background:var(--accent-ink)}
+.btn.dgr{color:var(--bad-ink)} .btn.dgr:hover{background:rgba(229,72,77,.07);border-color:rgba(229,72,77,.3)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.sm{height:26px;padding:0 8px;font-size:12px}
+.body{padding:18px 20px 40px;max-width:1240px}
+.view{display:none} .view.on{display:block}
+/* ============ 卡片 ============ */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-bottom:14px;
+  box-shadow:0 1px 2px rgba(16,24,40,.03)}
+.card>h3{font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);
+  padding:13px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.card>h3 .sp{flex:1}
+.card>h3 .hint{text-transform:none;letter-spacing:0;font-weight:400;font-size:12px;color:var(--faint)}
+.pad{padding:15px 16px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+@media(max-width:1080px){.grid4{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 15px}
+.kpi .l{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.kpi .v{font-size:27px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-top:5px}
+.kpi .v small{font-size:13px;font-weight:500;color:var(--muted);margin-left:3px}
+.kpi .s{font-size:11.8px;color:var(--faint);margin-top:6px;display:flex;gap:4px 5px;flex-wrap:wrap;align-items:center}
+.kpi .s .tag{padding:1px 6px;font-size:11px;line-height:1.55}
+.kpi .s{gap:4px 5px}
+.kpi .s b{font-weight:600;color:var(--muted)}
+.kpi.g{border-left:3px solid var(--ok)} .kpi.o{border-left:3px solid var(--warn)}
+.kpi.b{border-left:3px solid var(--bad)} .kpi.n{border-left:3px solid var(--accent)}
+/* ============ 表 ============ */
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{background:#FAFBFC;color:var(--muted);font-weight:500;font-size:12.5px;text-align:left;
+  padding:0 14px;height:34px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{height:var(--row);padding:6px 14px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+tbody tr:hover{background:#FAFBFC}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td.n{font-family:var(--mono);font-size:12.5px}
+.tag{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;
+  background:rgba(15,157,88,.12);color:var(--ok-ink)}
+.tag.w{background:rgba(232,135,26,.14);color:var(--warn-ink)}
+.tag.b{background:rgba(229,72,77,.12);color:var(--bad-ink)}
+.tag.i{background:var(--accent-soft);color:var(--accent-ink)}
+.tag.m{background:var(--line-2);color:var(--muted)}
+.empty{padding:34px 16px;text-align:center;color:var(--faint);font-size:13px}
+.empty b{display:block;color:var(--muted);font-weight:600;font-size:14px;margin-bottom:4px}
+/* ============ 表单 ============ */
+.frow{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.f{display:flex;flex-direction:column;gap:5px;min-width:150px;flex:1}
+.f label{font-size:12px;color:var(--muted)}
+.f input,.f select{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r);
+  background:#FCFCFD;outline:none;font-size:13.5px;min-width:0}
+.f input:focus,.f select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.12);background:#fff}
+.f input.bad{border-color:var(--bad);box-shadow:0 0 0 3px rgba(229,72,77,.10)}
+.f .e{font-size:11.5px;color:var(--bad-ink);display:none}
+.f .e.on{display:block}
+.f .u{font-size:11.5px;color:var(--faint)}
+.sw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(292px,1fr));gap:0}
+.sw{display:flex;align-items:center;gap:11px;min-height:var(--row);padding:8px 16px;border-bottom:1px solid var(--line-2)}
+.sw:nth-child(odd){border-right:1px solid var(--line-2)}
+.sw .t{flex:1;min-width:0}
+.sw .t b{display:block;font-size:13.5px;font-weight:550}
+.sw .t span{display:block;font-size:11.5px;color:var(--faint);line-height:1.45}
+.sw .t em{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--muted);
+  background:var(--line-2);border-radius:3px;padding:0 4px}
+.tgl{position:relative;width:38px;height:22px;flex:none}
+.tgl input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.tgl i{position:absolute;inset:0;background:#DDE1E8;border-radius:999px;transition:.16s;pointer-events:none}
+.tgl i:after{content:"";position:absolute;width:18px;height:18px;left:2px;top:2px;background:#fff;
+  border-radius:50%;transition:.16s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.tgl input:checked+i{background:var(--accent)}
+.tgl input:checked+i:after{transform:translateX(16px)}
+.tgl input:focus-visible+i{box-shadow:0 0 0 3px rgba(37,99,235,.22)}
+.sw.over .t b:after{content:"已改";margin-left:6px;font-size:10.5px;font-weight:500;color:var(--accent-ink);
+  background:var(--accent-soft);padding:0 5px;border-radius:3px}
+.sect{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);
+  padding:14px 16px 8px;background:#FAFBFC;border-bottom:1px solid var(--line-2)}
+/* ============ 探测 ============ */
+.verdict{display:flex;align-items:center;gap:14px;padding:15px 16px;border-bottom:1px solid var(--line)}
+.verdict .badge{width:52px;height:52px;border-radius:10px;display:grid;place-items:center;flex:none}
+.verdict .badge svg{width:26px;height:26px;stroke-width:1.9}
+.v-pass{background:rgba(15,157,88,.12);color:var(--ok-ink)} .v-pass+b .tt{color:var(--ok-ink)}
+.v-part{background:rgba(232,135,26,.14);color:var(--warn-ink)}
+.v-blk{background:rgba(229,72,77,.12);color:var(--bad-ink)}
+.verdict .tt{font-size:18px;font-weight:670;letter-spacing:-.01em}
+.verdict .sub{font-size:12.5px;color:var(--muted)}
+.verdict .facts{margin-left:auto;text-align:right;font-size:12px;color:var(--faint);line-height:1.7}
+.verdict .facts b{font-family:var(--mono);color:var(--muted);font-weight:600}
+.matrix{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:1000px){.matrix{grid-template-columns:1fr}}
+.mx{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.mx>h4{font-size:12.5px;padding:9px 13px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:7px;font-weight:640}
+.mx.p>h4{background:rgba(15,157,88,.08);color:var(--ok-ink)}
+.mx.w>h4{background:rgba(232,135,26,.10);color:var(--warn-ink)}
+.mx.b>h4{background:rgba(229,72,77,.08);color:var(--bad-ink)}
+.mx ul{list-style:none;padding:10px 13px}
+.mx li{font-size:12.5px;padding:4px 0 4px 14px;position:relative;color:var(--ink);line-height:1.5}
+.mx li:before{content:"";position:absolute;left:2px;top:11px;width:5px;height:5px;border-radius:50%;background:var(--faint)}
+.mx li span{color:var(--muted)}
+.logbar{font-family:var(--mono);font-size:11.5px;line-height:1.65;padding:11px 14px;
+  background:#0F141C;color:#C6D0DE;border-radius:0 0 8px 8px;max-height:280px;overflow:auto}
+.logbar .l{display:flex;gap:9px;padding:2px 0;border-bottom:1px solid #1A212C}
+.logbar .ts{color:#68788E;flex:none} .logbar .lv{flex:none;width:62px}
+.logbar .W{color:#F0B45A} .logbar .E{color:#FF8B8B} .logbar .I{color:#7FB1FF}
+.logbar .m{color:#9DA9BB;word-break:break-all}
+#toast{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;gap:8px}
+.toast{background:#1B1F26;color:#fff;padding:10px 14px;border-radius:var(--r);font-size:13px;
+  max-width:400px;box-shadow:0 10px 28px -12px rgba(0,0,0,.5);display:flex;gap:9px;align-items:flex-start;
+  animation:in .18s ease-out}
+.toast.e{background:#7A1F24} .toast.s{background:#0B5C36}
+.toast svg{width:15px;height:15px;flex:none;margin-top:3px}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.spark{width:100%;height:74px;display:block}
+.legend{display:flex;gap:14px;font-size:11.5px;color:var(--muted);padding:0 16px 12px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.tiny{font-size:11.5px;color:var(--faint)}
+.kv-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:9px 20px}
+.kv-list div{font-size:12.5px;display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--line);padding-bottom:5px}
+.kv-list div b{font-weight:550;color:var(--muted)} .kv-list div span{font-family:var(--mono);font-size:12px}
+</style>
+</head>
+<body>
+
+<div id="boot">
+  <div class="skel" style="height:26px;width:210px;margin-bottom:18px"></div>
+  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px">
+    <div class="skel" style="height:96px"></div><div class="skel" style="height:96px"></div>
+    <div class="skel" style="height:96px"></div><div class="skel" style="height:96px"></div>
+  </div>
+  <div class="skel" style="height:210px"></div>
+</div>
+
+<!-- ---------- 登录 ---------- -->
+<div id="login" hidden>
+  <form class="lg" id="lgf" autocomplete="off">
+    <div class="mk">
+      <i><svg class="i" viewBox="0 0 24 24" style="width:17px;height:17px"><path d="M12 3l7 3v5.5c0 4-3 7.4-7 8.5-4-1.1-7-4.5-7-8.5V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.3-3.4"/></svg></i>
+      <b>反代控制台<span>Reverse Proxy Console</span></b>
+    </div>
+    <h1>输入控制台密码</h1>
+    <p class="lead" id="lglead">这道密码只用于进入控制台，与访客使用代理的密码是分开的两个值。</p>
+    <div class="alert e" id="lge"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/></svg><span id="lgemsg"></span></div>
+    <label for="lgk">控制台密码（环境变量 <span class="mono">CONSOLE_KEY</span>）</label>
+    <input id="lgk" type="password" placeholder="••••••••••••" autocomplete="off" required>
+    <button type="submit" id="lgbtn">进入控制台</button>
+    <div class="note" id="lgnote">会话令牌只存在本标签页的 <code>sessionStorage</code>，不写 Cookie；
+      关闭标签页即失效，过期时间由 <code>SESSION_TTL</code> 决定。</div>
+  </form>
+</div>
+
+<!-- ---------- 主体 ---------- -->
+<div class="app" id="app">
+<aside class="side">
+  <div class="brand">
+    <i><svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M4 8h11a3.5 3.5 0 010 7H12"/><path d="M7 5L4 8l3 3"/><path d="M20 16H9a3.5 3.5 0 000 7h3"/><path d="M17 19l3-3-3-3"/></svg></i>
+    <b>反代控制台<span id="vtag">v—</span></b>
+  </div>
+  <nav id="nav">
+    <div class="grp">运行</div>
+    <button data-v="ov" class="on"><svg class="i" viewBox="0 0 24 24"><path d="M4 13h5v7H4zM10 4h5v16h-5zM16 9h4v11h-4z"/></svg>总览</button>
+    <button data-v="rt"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="12" r="2.4"/><path d="M6 8.4v7.2M8.4 6h4.6a2.6 2.6 0 012.6 2.6V10M8.4 18h4.6a2.6 2.6 0 002.6-2.6V14"/></svg>挂载点</button>
+    <button data-v="cf"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>代理参数</button>
+    <div class="grp">诊断</div>
+    <button data-v="pb"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20 20"/></svg>风控探测</button>
+    <button data-v="lg"><svg class="i" viewBox="0 0 24 24"><path d="M5 4.5A1.5 1.5 0 016.5 3H18v18H6.5A1.5 1.5 0 015 19.5z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg>日志与指标</button>
+  </nav>
+  <div class="foot">
+    <div class="kv"><b>运行时长</b><span class="num" id="f-up">—</span></div>
+    <div class="kv"><b>Python</b><span id="f-py">—</span></div>
+    <div class="kv"><b>监听域名</b><span id="f-host" style="max-width:110px;overflow:hidden;text-overflow:ellipsis">—</span></div>
+    <button class="logout" id="logout"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M15 4h3.5A1.5 1.5 0 0120 5.5v13A1.5 1.5 0 0118.5 20H15"/><path d="M10 8l-4 4 4 4M6 12h9"/></svg>退出登录</button>
+  </div>
+</aside>
+
+<div class="main">
+  <header class="top">
+    <h2 id="vtitle">总览</h2>
+    <span class="pill" id="p-ak"><span class="dot" style="background:var(--faint)"></span>访客密码 —</span>
+    <span class="pill ro" id="p-ro" hidden>只读模式</span>
+    <span class="sp"></span>
+    <span class="pill live" id="p-live"><span class="dot"></span><span id="p-ago">—</span></span>
+    <button class="btn" id="refresh"><svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.4-5.7"/><path d="M20 4v4h-4"/></svg>刷新</button>
+  </header>
+
+  <div class="body">
+    <!-- ============ 总览 ============ -->
+    <section class="view on" data-v="ov">
+      <div id="warnbox"></div>
+      <div class="grid4" id="kpis"></div>
+      <div class="card">
+        <h3><svg class="i" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M7 15l3.5-5 3 3L20 7"/></svg>请求速率
+          <span class="sp"></span><span class="hint">最近 80 条 · 按秒聚合</span></h3>
+        <div id="chart"><div class="empty"><b>还没有流量</b>挂一个上游、或用动态模式访问一次，曲线就会动起来</div></div>
+        <div class="legend" id="legend" hidden>
+          <span><i style="background:#2563EB"></i>2xx/3xx 成功</span>
+          <span><i style="background:#E5484D"></i>4xx/5xx 失败</span>
+          <span><i style="background:#E8EAEE"></i>平均延迟 ms</span>
+        </div>
+      </div>
+      <div class="card">
+        <h3><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="12" r="2.4"/><path d="M6 8.4v7.2M8.4 6h4.6a2.6 2.6 0 012.6 2.6V10M8.4 18h4.6a2.6 2.6 0 002.6-2.6V14"/></svg>挂载点命中</h3>
+        <div id="mtable"></div>
+      </div>
+      <div class="card">
+        <h3><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>最近请求<span class="sp"></span><span class="hint">悬停看完整路径</span></h3>
+        <div id="rtable"></div>
+      </div>
+      <div class="card"><h3><svg class="i" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4-3 7.4-7 8.5-4-1.1-7-4.5-7-8.5V6l7-3z"/></svg>运行时信息</h3>
+        <div class="pad kv-list" id="rtinfo"></div></div>
+    </section>
+
+    <!-- ============ 挂载点 ============ -->
+    <section class="view" data-v="rt">
+      <div class="card">
+        <h3>新增挂载点<span class="sp"></span><span class="hint">保存后立即生效，无需重启</span></h3>
+        <div class="pad">
+          <div class="frow">
+            <div class="f"><label for="n-name">挂载名（=路径）</label>
+              <input id="n-name" placeholder="demo" data-rule="name">
+              <span class="u" id="n-mount">→ /demo/</span><span class="e" id="n-name-e"></span></div>
+            <div class="f" style="flex:2"><label for="n-up">上游地址</label>
+              <input id="n-up" placeholder="https://example.com/some/path" data-rule="url">
+              <span class="u">不带协议时默认按 https 补全</span><span class="e" id="n-up-e"></span></div>
+            <button class="btn pri" id="n-add" style="height:34px"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>添加</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>当前挂载点<span class="sp"></span><span class="hint" id="rt-count"></span></h3>
+        <div id="routes"></div>
+      </div>
+      <div class="card"><h3>说明</h3><div class="pad tiny" id="rt-help"></div></div>
+    </section>
+
+    <!-- ============ 参数 ============ -->
+    <section class="view" data-v="cf">
+      <div class="card">
+        <h3>改动<span class="sp"></span>
+          <span class="hint" id="dirty">未修改</span>
+          <button class="btn" id="c-revert" disabled>放弃改动</button>
+          <button class="btn pri" id="c-save" disabled>应用</button>
+        </h3>
+        <div class="sect">内容改写</div><div class="sw-grid" id="g-rewrite"></div>
+        <div class="sect">会话与 Cookie</div><div class="sw-grid" id="g-cookie"></div>
+        <div class="sect">安全边界</div><div class="sw-grid" id="g-sec"></div>
+        <div class="sect">数值与身份</div><div class="pad" id="g-num"></div>
+      </div>
+      <div class="card">
+        <h3>落盘与基线</h3>
+        <div class="pad">
+          <div class="frow" style="align-items:center">
+            <button class="btn" id="s-persist"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-5h8v5"/></svg>写入状态文件</button>
+            <button class="btn" id="s-reload">从状态文件读回</button>
+            <button class="btn dgr" id="s-baseline">回到环境变量基线</button>
+            <span class="tiny" id="s-info"></span>
+          </div>
+          <div class="alert w on" style="margin-top:14px">
+            <svg class="i" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>
+            <span>控制台的所有改动都是<b>运行时热更新</b>，进程重启即消失。Railway 的容器文件系统不持久，
+              想让改动活过重新部署：挂一个 Volume，把 <span class="mono">STATE_PATH</span> 指到卷内路径（例如
+              <span class="mono">/data/rp_state.json</span>），再点「写入状态文件」。</span>
+          </div>
+        </div>
+      </div>
+      <div class="card"><h3>只能靠环境变量、改完必须 Redeploy 的项</h3>
+        <div class="pad tiny" id="c-frozen"></div></div>
+    </section>
+
+    <!-- ============ 风控 ============ -->
+    <section class="view" data-v="pb">
+      <div class="card">
+        <h3>探一次目标站<span class="sp"></span><span class="hint">由本服务真实回源，指纹与反代时一致</span></h3>
+        <div class="pad">
+          <div class="frow">
+            <div class="f" style="flex:3"><label for="p-url">目标 URL</label>
+              <input id="p-url" placeholder="https://target.site/path"><span class="e" id="p-url-e"></span></div>
+            <button class="btn pri" id="p-go" style="height:34px">
+              <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20 20"/></svg>开始探测</button>
+          </div>
+          <div class="tiny" style="margin-top:9px">常用测试目标：<a href="#" class="pt">https://example.com</a> ·
+            <a href="#" class="pt">https://httpbin.org/html</a> · 以及任何你想挂的站点。</div>
+        </div>
+        <div id="preset">
+          <div class="verdict"><div class="badge v-part"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg></div>
+            <div><div class="tt">还没有探测结果</div>
+              <div class="sub">输入 URL 后点「开始探测」，会给出三级结论 + 每一条命中的风控信号和依据。</div></div></div>
+        </div>
+        <div id="presult" hidden></div>
+      </div>
+      <div class="card">
+        <h3>这个反代能吃下的风控 · 能力矩阵<span class="sp"></span><span class="hint">原理：浏览器仍在你本地执行 JS，回源用 httpx</span></h3>
+        <div class="pad"><div class="matrix">
+          <div class="mx p"><h4><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>基本能过</h4><ul>
+            <li>Referer / UA 防盗链<span> — 出站已重写 Referer 为上游域名，UA 可在控制台换成浏览器串</span></li>
+            <li>纯 header 存在性规则<span> — Cookie、Origin、X-Requested-With 都能补齐</span></li>
+            <li>无挑战的 CDN 边缘<span> — Cloudflare/Akamai 只做接入时是透明转发</span></li>
+            <li>会话 cookie + 302 握手<span> — 302 不自动跟随，交回浏览器自己走完，Set-Cookie 已剥 Domain、加路径前缀</span></li>
+            <li>地域/IP 白名单<span> — 上游看到的是 Railway 机房出口 IP</span></li>
+            <li>CORS / 同源限制<span> — 反代后与你的页面同源</span></li>
+            <li>基础频率限制（按 IP）<span> — 访问者被收敛成单一出口，除非站点按账号限流</span></li>
+          </ul></div>
+          <div class="mx w"><h4><svg class="i" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>看运气 / 会掉链子</h4><ul>
+            <li>Turnstile、极验、易盾、数美<span> — 控件能在你浏览器里渲染并划过去，但站点后端拿 token 校验时，出口 IP 与验证侧不一致，常判失败</span></li>
+            <li>只查 <span class="mono">__cf_bm</span> / <span class="mono">acw_tc</span> 的浅层评分<span> — cookie 能带上，评分可能因行为缺失而变低</span></li>
+            <li>SPA 动态拼 URL<span> — <span class="mono">location.host</span> 拼接、pushState 深链、Service Worker 需要站点配合或加白名单</span></li>
+            <li>OAuth / 短信登录回调<span> — redirect_uri 域名与站点白名单不符，一般要原站直连</span></li>
+            <li>大文件 + 边下边校验<span> — 流式没问题，但带 Range/断点续传的下载器可能踩改写分支</span></li>
+          </ul></div>
+          <div class="mx b"><h4><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M7 17l10-10"/></svg>过不去</h4><ul>
+            <li><b>一切 TLS 指纹判定（JA3 / JA4 / HTTP2 帧序）</b><span> — 回源握手由 httpx 发出，与你的浏览器无关，换 UA 完全无效；需 curl-impersonate / curl_cffi / 真实浏览器</span></li>
+            <li>cf_clearance 与 JS 挑战<span> — 挑战 cookie 绑 IP+指纹，反代下典型表现是<b>无限挑战循环</b></span></li>
+            <li>DataDome、PerimeterX/HUMAN、Imperva、Radware reese84<span> — 采集 200+ 浏览器信号并二次校验</span></li>
+            <li>瑞数信息<span> — URL 动态改写 + 混淆 JS + 执行环境探测</span></li>
+            <li>加速乐、云锁、安全狗的 JS 计算段<span> — 需真实 JS 引擎在回源侧执行</span></li>
+            <li>Cloudflare Adaptive Intelligence<span> — 机器人引擎实时重训并随机下发一次性规则，静态绕过手法次日失效</span></li>
+          </ul></div>
+        </div></div>
+        <div class="pad tiny" style="border-top:1px solid var(--line)">
+          <b>为什么是这三档：</b>2026 年的风控是 composite trust scoring —— IP 信誉层、TLS/HTTP2 指纹层、
+          JS 执行环境层、行为层近似<b>合取</b>，整体通过率受最弱那一层约束。本工具只动了「头部与会话语义」，
+          没有动「网络出口与握手指纹」，所以凡是判定落在后两层的防护都过不去。
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 日志 ============ -->
+    <section class="view" data-v="lg">
+      <div class="card">
+        <h3>实时日志<span class="sp"></span>
+          <span class="hint" id="lg-count"></span>
+          <button class="btn sm" id="lg-clear-m">清空指标</button></h3>
+        <div class="logbar" id="logs"><div class="l"><span class="ts">—</span><span class="m">等待日志…（只收 WARNING 及以上，来自 rp / rp.ws / httpx）</span></div></div>
+      </div>
+      <div class="card">
+        <h3>最近请求<span class="sp"></span><span class="hint">内存环形缓冲，保留 240 条</span></h3>
+        <div id="reqs"></div>
+      </div>
+      <div class="card"><h3>错误摘要</h3><div id="errs"></div></div>
+    </section>
+  </div>
+</div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ================= 基础设施 ================= */
+const API = "/__rp/api";
+let TOKEN = sessionStorage.getItem("rp_token") || "";
+let SNAP = null, SCHEMA = null, lastOk = 0, timer = null, view = "ov", editing = null;
+
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (x) => String(x == null ? "" : x).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (n, d) => { n = Number(n); return isNaN(n) ? "—" : n.toLocaleString("zh-CN", { maximumFractionDigits: d == null ? 1 : d }); };
+const ago = (ts) => { const s = Math.max(0, Date.now() / 1000 - ts); return s < 60 ? Math.round(s) + "s 前" : s < 3600 ? Math.round(s / 60) + "m 前" : Math.round(s / 3600) + "h 前"; };
+const dur = (sec) => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + "h" + m + "m" : m ? m + "m" + (sec % 60) + "s" : sec + "s"; };
+const byte = (b) => { b = Number(b) || 0; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return num(b, i ? 1 : 0) + u[i]; };
+const hhmmss = (ts) => new Date(ts * 1000).toLocaleTimeString("zh-CN", { hour12: false });
+
+function toast(msg, kind) {
+  const el = document.createElement("div");
+  el.className = "toast " + (kind || "");
+  const ic = kind === "e" ? "M12 4l9 16H3zM12 10v4M12 17h.01" : "M5 12.5l4.5 4.5L19 7.5";
+  el.innerHTML = `<svg class="i" viewBox="0 0 24 24"><path d="${ic}"/></svg><span>${esc(msg)}</span>`;
+  $("#toast").appendChild(el);
+  setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .25s"; setTimeout(() => el.remove(), 260); }, kind === "e" ? 5200 : 2600);
+}
+
+async function api(path, opt) {
+  opt = opt || {};
+  const h = Object.assign({ "content-type": "application/json" }, opt.headers || {});
+  if (TOKEN) h["x-rp-token"] = TOKEN;
+  const r = await fetch(API + path, Object.assign({}, opt, { headers: h }));
+  let j = null;
+  try { j = await r.json(); } catch (e) { /* 非 JSON */ }
+  if (r.status === 401) { logout(); throw new Error((j && j.detail) || "会话过期"); }
+  if (!r.ok) { const d = j && j.detail; throw new Error(typeof d === "string" ? d : JSON.stringify(d || ("HTTP " + r.status))); }
+  return j || {};
+}
+
+/* ================= 开关与配置元数据（与 runtime.py 对齐） ================= */
+const FLAGS = [
+  ["rewrite_html", "改写 HTML", "重写 a/img/src/href 等资源链接到挂载前缀下", "g-rewrite"],
+  ["rewrite_css", "改写 CSS", "处理 url(...) 与 @import 的相对路径", "g-rewrite"],
+  ["rewrite_xml", "改写 XML/SVG", "xmlns/href 等属性一并重写", "g-rewrite"],
+  ["rewrite_js_text", "改写内联脚本", "只处理能被安全解码的 inline script", "g-rewrite"],
+  ["inject_shim", "注入 fetch/XHR shim", "让页面里的运行时请求也带上挂载前缀", "g-rewrite"],
+  ["rewrite_origin_headers", "重写 Origin/Referer", "让上游以为请求来自它自己", "g-sec"],
+  ["block_private_network", "SSRF 私网拦截", "拒绝回源到内网/环回/元数据地址", "g-sec"],
+  ["forward_authorization", "透传 Authorization", "关掉可避免把 Bearer 带给上游", "g-sec"],
+  ["allow_dynamic", "动态模式 /proxy", "允许临时代理任意 URL（不设密钥=开放代理）", "g-sec"],
+  ["websocket_enabled", "WebSocket 透传", "需要 uvicorn 装了 websockets 才有实际效果", "g-sec"],
+  ["strip_cookie_domain", "剥掉 Set-Cookie 的 Domain", "否则 cookie 会被派发到上游真实域而不是本代理", "g-cookie"],
+  ["cookie_force_path", "Cookie Path 加挂载前缀", "多个挂载点共存时避免互相串味", "g-cookie"],
+  ["strip_cookie_secure", "去掉 Cookie 的 Secure", "上游是 https、你暴露的是 http 时才需要开", "g-cookie"],
+];
+const NUMS = [
+  ["read_timeout", "读超时", "s", 1, 600, "每个请求实时读取，改完立刻生效"],
+  ["connect_timeout", "连接超时", "s", 1, 120, "同上，热生效"],
+  ["max_concurrent", "单实例并发上限", "路", 1, 512, "超过即排队，热生效"],
+  ["max_connections", "连接池大小", "个", 1, 2048, "启动期建立，改完需重启"],
+  ["html_buffer_limit", "改写缓冲上限", "MB", 0.0625, 256, "超过则原样流式透传，不尝试改写"],
+];
+const FROZEN = [["ACCESS_KEY", "访客用代理的密码（环境变量注入，控制台不可改）"],
+  ["CONSOLE_KEY", "控制台密码（未设置时控制台只读）"],
+  ["ROUTE_&lt;名字&gt;=&lt;URL&gt;", "基线挂载点，控制台的新增会叠加在上面"],
+  ["DEFAULT_TARGET", "根挂载 / 的兜底上游"],
+  ["PORT / BIND_HOST", "监听地址，Railway 注入 $PORT"],
+  ["HTTP2 / SSL_VERIFY / WS_PING_INTERVAL", "连接池与客户端参数，启动期确定"],
+  ["STATE_PATH / AUTO_LOAD_STATE", "状态落盘位置；Railway 需挂 Volume 才持久"],
+  ["SESSION_TTL / LOGIN_MAX_ATTEMPTS / LOGIN_WINDOW", "控制台会话与登录限速"],
+  ["TRUST_FORWARDED", "是否信任 X-Forwarded-* 头"]];
+
+/* ================= 视图切换 ================= */
+const TITLES = { ov: "总览", rt: "挂载点", cf: "代理参数", pb: "风控探测", lg: "日志与指标" };
+function show(v) {
+  view = v;
+  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  $$(".view").forEach(s => s.classList.toggle("on", s.dataset.v === v));
+  $("#vtitle").textContent = TITLES[v];
+  if (v === "pb") $("#p-url").focus();
+  if (SNAP) paint(SNAP);
+}
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (b) show(b.dataset.v); });
+
+/* ================= 渲染 ================= */
+function scTag(c) { const m = { "2xx": "", "3xx": "i", "4xx": "w", "5xx": "b" }; return `<span class="tag ${m[c] || "m"}">${c} ${num(SNAP.metrics.status_class[c] || 0, 0)}</span>`; }
+
+function paint(o) {
+  SNAP = o; lastOk = Date.now() / 1000;
+  const m = o.metrics, c = o.config, mt = o.meta;
+  $("#boot").style.display = "none";
+  $("#app").classList.add("on");
+  $("#vtag").textContent = "v" + mt.version;
+  $("#f-up").textContent = dur(m.uptime_s);
+  $("#f-py").textContent = mt.python;
+  $("#f-host").textContent = mt.host || "—";
+  $("#p-ak").innerHTML = `<span class="dot" style="background:${mt.access_key_set ? "var(--ok)" : "var(--warn)"}"></span>访客密码 ${mt.access_key_set ? "已开启" : "未设置"}`;
+  $("#p-ro").hidden = !mt.console_readonly;
+
+  /* --- KPI --- */
+  const err45 = (m.status_class["4xx"] || 0) + (m.status_class["5xx"] || 0);
+  const rate = m.total ? err45 / m.total * 100 : 0;
+  const cls = rate > 8 ? "b" : rate > 2 ? "o" : "g";
+  $("#kpis").innerHTML = `
+   <div class="kpi n"><div class="l">总请求</div><div class="v num">${num(m.total, 0)}</div>
+     <div class="s"><span><b>${num(m.rps, 2)}</b> req/s</span>${["2xx", "3xx", "4xx", "5xx"].map(scTag).join("")}</div></div>
+   <div class="kpi ${cls}"><div class="l">失败率（4xx+5xx）</div><div class="v num">${num(rate, 1)}<small>%</small></div>
+     <div class="s"><span>错误 <b>${num(err45, 0)}</b></span><span>其中 5xx <b>${num(m.status_class["5xx"] || 0, 0)}</b></span></div></div>
+   <div class="kpi ${m.latency.p95 > 3000 ? "o" : "g"}"><div class="l">延迟 P95</div><div class="v num">${num(m.latency.p95, 0)}<small>ms</small></div>
+     <div class="s"><span>P50 <b>${num(m.latency.p50, 0)}</b></span><span>P99 <b>${num(m.latency.p99, 0)}</b></span><span>均值 <b>${num(m.avg || m.latency.avg, 0)}</b></span></div></div>
+   <div class="kpi n"><div class="l">出口流量 / 改写</div><div class="v num">${byte(m.bytes_out)}</div>
+     <div class="s"><span>改写 <b>${num(Object.values(m.rewrites).reduce((a, b) => a + b, 0), 0)}</b> 次</span><span>WS <b>${num(m.websocket.open, 0)}</b></span>${m.websocket.errors ? `<span style="color:var(--bad-ink)">WS 失败 <b>${m.websocket.errors}</b></span>` : ""}</div></div>`;
+
+  /* --- 自检横幅 --- */
+  $("#warnbox").innerHTML = (o.selfcheck || []).map(a => {
+    if (a.lvl === "ok") return "";
+    const k = a.lvl === "warn" ? "w" : "i";
+    const ic = a.lvl === "warn" ? '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>' : '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>';
+    return `<div class="alert ${k} on" style="margin-bottom:10px"><svg class="i" viewBox="0 0 24 24">${ic}</svg><span>${esc(a.msg)}</span></div>`;
+  }).join("");
+
+  drawChart(m.recent);
+  $("#legend").hidden = !(m.recent || []).length;
+  $("#mtable").innerHTML = mountTable(m.mounts, c);
+  $("#rtable").innerHTML = reqTable((m.recent || []).slice(0, 12));
+  $("#reqs").innerHTML = reqTable((m.recent || []).slice(0, 60), true);
+  $("#errs").innerHTML = (m.errors || []).length ? reqTable(m.errors.map(e => ({ ts: e.ts, m: "—", p: e.path, s: e.status, ms: 0, mount: e.mount, kind: "—", size: 0, err: e.detail })), true)
+    : '<div class="empty"><b>没有失败记录</b>最近的 4xx/5xx 会出现在这里</div>';
+  $("#rtinfo").innerHTML = [
+    ["上游客户端", "httpx " + (m ? "" : "") + "async"], ["FastAPI", mt.fastapi],
+    ["websockets 库", mt.websocket_lib ? "已加载" : "未安装（WS 关闭）"], ["动态入口", mt.dynamic_mount],
+    ["监听", (mt.scheme || "http") + "://" + mt.host], ["改写分布", Object.keys(m.rewrites).length ? Object.entries(m.rewrites).map(([k, v]) => `${k}:${v}`).join(" · ") : "—"]
+  ].map(([k, v]) => `<div><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join("");
+
+  paintRoutes(c);
+  paintConfig(o);
+  const rows = (o.logs || []);
+  $("#lg-count").textContent = rows.length ? rows.length + " 条（内存）" : "暂无";
+  $("#logs").innerHTML = rows.length ? rows.slice(-120).reverse().map(r =>
+    `<div class="l"><span class="ts">${hhmmss(r.ts)}</span><span class="lv ${r.lvl[0]}">${esc(r.src.replace(/^rp\.?/, ""))}</span><span class="m">${esc(r.msg)}</span></div>`).join("")
+    : '<div class="l"><span class="ts">—</span><span class="m">暂无 WARNING 以上日志</span></div>';
+  $("#p-ago").innerHTML = `<span class="dot"></span>已更新 ${Math.max(0, Math.round(Date.now() / 1000 - lastOk))}s 前`;
+}
+
+function mountTable(mounts, cfg) {
+  const names = Object.keys(mounts || {});
+  if (!names.length) return '<div class="empty"><b>还没有请求命中任何挂载点</b>先去「挂载点」添加一个，或直接用 ' + esc((cfg && cfg.baseline ? "" : "")) + '动态入口 /proxy/&lt;url&gt;</div>';
+  const order = names.sort((a, b) => mounts[b].hits - mounts[a].hits);
+  return `<table><thead><tr><th>挂载点</th><th>上游</th><th class="n">命中</th><th class="n">失败</th><th class="n">平均 ms</th><th class="n">最后</th><th>最后路径</th><th class="n">出口</th></tr></thead><tbody>` +
+    order.map(k => {
+      const s = mounts[k];
+      const r = cfg.routes.find(x => (x.mount || "/") === k || x.name === k);
+      const er = s.err ? `<span class="tag ${s.err / s.hits > .2 ? "b" : "w"}">${s.err}</span>` : '<span class="tag">0</span>';
+      return `<tr><td><b>${esc(k)}</b></td><td class="mono" style="color:var(--muted)">${esc(r ? r.upstream : "—")}</td>
+        <td class="n">${num(s.hits, 0)}</td><td class="n">${er}</td><td class="n">${num(s.avg_ms, 0)}</td>
+        <td class="n">${statusTag(s.last_status)}</td><td class="mono tiny" title="${esc(s.last_path)}">${esc((s.last_path || "").slice(0, 46))}</td>
+        <td class="n">${byte(s.bytes_out)}</td></tr>`;
+    }).join("") + "</tbody></table>";
+}
+
+function statusTag(s) {
+  if (!s) return '<span class="tag m">—</span>';
+  const k = s < 300 ? "" : s < 400 ? "i" : s < 500 ? "w" : "b";
+  return `<span class="tag ${k}">${s}</span>`;
+}
+
+function reqTable(rows, wide) {
+  if (!rows || !rows.length) return '<div class="empty"><b>暂无请求</b>控制台每 4 秒自动刷新，有流量后这里会滚动</div>';
+  return `<div style="overflow:auto"><table><thead><tr><th>时间</th><th>方法</th><th>路径</th><th>状态</th><th class="n">ms</th><th>处理</th><th class="n">大小</th>${wide ? "<th>错误</th>" : ""}</tr></thead><tbody>` +
+    rows.map(r => {
+      const kind = r.kind === "html" ? '<span class="tag i">HTML 改写</span>' : r.kind === "css" ? '<span class="tag i">CSS</span>'
+        : r.kind === "js" ? '<span class="tag i">JS</span>' : r.kind === "xml" ? '<span class="tag i">XML</span>'
+          : '<span class="tag m">流式透传</span>';
+      return `<tr><td class="mono tiny">${hhmmss(r.ts)}</td><td class="mono">${esc(r.m)}</td>
+        <td class="mono tiny" title="${esc(r.host || "")}${esc(r.p)}">${esc((r.p || "").slice(0, wide ? 60 : 40))}</td>
+        <td>${statusTag(r.s)}</td><td class="n">${num(r.ms, 0)}</td><td>${kind}</td><td class="n">${r.size ? byte(r.size) : "—"}</td>
+        ${wide ? `<td class="tiny" style="color:var(--bad-ink)">${esc((r.err || "").slice(0, 60))}</td>` : ""}</tr>`;
+    }).join("") + "</tbody></table></div>";
+}
+
+/* --- 简易柱状 + 折线：不引任何图表库 --- */
+function drawChart(recent) {
+  const box = $("#chart");
+  if (!recent || !recent.length) { box.innerHTML = '<div class="empty"><b>还没有流量</b>挂一个上游、或用 /proxy/&lt;url&gt; 访问一次，曲线就会动起来</div>'; return; }
+  const by = new Map();
+  recent.slice().reverse().forEach(r => {
+    const k = Math.floor(r.ts);
+    const b = by.get(k) || { ok: 0, err: 0, ms: 0, n: 0 };
+    (r.s < 400 ? b.ok++ : b.err++); b.ms += r.ms; b.n++;
+    by.set(k, b);
+  });
+  let keys = Array.from(by.keys()).sort();
+  keys = keys.slice(-48);
+  const W = 1000, H = 74, pad = 3;
+  const max = Math.max(1, ...keys.map(k => { const b = by.get(k); return b.ok + b.err; }));
+  const bw = Math.max(6, Math.min(44, (W - pad * 2) / keys.length - 6));
+  let x = Math.max(pad, (W - keys.length * (bw + 6)) / 2), bars = "", pts = [];
+  keys.forEach(k => {
+    const b = by.get(k), tot = b.ok + b.err, ho = b.ok / max * (H - 14), he = b.err / max * (H - 14);
+    bars += `<rect x="${x.toFixed(1)}" y="${(H - ho).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(ho ? 1 : 0, ho).toFixed(1)}" fill="#2563EB" rx="1.5" opacity=".85"/>`;
+    if (he > 0) bars += `<rect x="${x.toFixed(1)}" y="${(H - ho - he).toFixed(1)}" width="${bw.toFixed(1)}" height="${he.toFixed(1)}" fill="#E5484D" rx="1.5" opacity=".9"/>`;
+    pts.push([x + bw / 2, H - 6 - (b.ms / b.n) / Math.max(1, ...keys.map(kk => by.get(kk).ms / by.get(kk).n)) * (H - 20)]);
+    x += bw + 6;
+  });
+  const line = pts.length > 1 ? `<polyline fill="none" stroke="#C9CFD8" stroke-width="1.4" points="${pts.map(p => p.map(v => v.toFixed(1)).join(",")).join(" ")}"/>` : "";
+  box.innerHTML = `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <line x1="0" y1="${H - .5}" x2="${W}" y2="${H - .5}" stroke="#E8EAEE"/>${bars}${line}</svg>`;
+}
+
+/* ================= 挂载点 ================= */
+function paintRoutes(cfg) {
+  const rows = cfg.routes || [];
+  $("#rt-count").textContent = rows.length + " 个生效 · 基线 " + (cfg.baseline.routes.length) + " 个";
+  $("#routes").innerHTML = rows.length ? `<table><thead><tr><th>名称</th><th>访问路径</th><th>上游</th><th>入口</th><th class="n">命中</th><th class="n">失败</th><th></th></tr></thead><tbody>` +
+    rows.map(r => {
+      const ms = (SNAP.metrics.mounts || {})[r.mount] || SNAP.metrics.mounts[r.name] || {};
+      const editingHere = editing === r.name;
+      return `<tr><td><b>${esc(r.name)}</b></td>
+      <td><a href="${esc(r.mount)}/" target="_blank" rel="noopener">${esc(r.mount)}/</a></td>
+      <td>${editingHere
+        ? `<input class="mono" id="e-up" value="${esc(r.upstream)}" style="width:100%;height:28px;border:1px solid var(--accent);border-radius:4px;padding:0 8px;background:#fff">`
+        : `<span class="mono" style="color:var(--muted)">${esc(r.upstream)}</span>`}</td>
+      <td class="tiny">${esc((cfg.baseline.routes.find(x => x.startsWith((r.mount) + " ->")) ? "env 基线" : "控制台新增"))}</td>
+      <td class="n">${num(ms.hits || 0, 0)}</td><td class="n">${ms.err ? `<span class="tag w">${ms.err}</span>` : "0"}</td>
+      <td style="white-space:nowrap;text-align:right">${editingHere
+        ? `<button class="btn sm pri" data-act="save" data-n="${esc(r.name)}">保存</button> <button class="btn sm" data-act="cancel">取消</button>`
+        : `<button class="btn sm" data-act="test" data-u="${esc(r.upstream)}">探测</button>
+           <button class="btn sm" data-act="edit" data-n="${esc(r.name)}">改上游</button>
+           <button class="btn sm dgr" data-act="del" data-n="${esc(r.name)}">删除</button>`}</td></tr>`;
+    }).join("") + "</tbody></table>"
+    : '<div class="empty"><b>还没有挂载点</b>在上方添加一个（等价于环境变量 <span class="mono">ROUTE_DEMO=https://example.com</span>），添加后立即生效不用重启</div>';
+  $("#rt-help").innerHTML = "挂载点是「路径前缀 → 上游 URL」的一对映射，最长前缀优先。上游带子路径时（如 <span class=\"mono\">https://site/docs</span>），" +
+    "访问 <span class=\"mono\">/" + "demo/x.html</span> 会回源到 <span class=\"mono\">https://site/docs/x.html</span>，出站链接再反向改写回来。" +
+    "根挂载（<span class=\"mono\">DEFAULT_TARGET</span>）作为兜底，会接住所有未匹配的请求。";
+}
+
+$("#routes").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const act = b.dataset.act;
+  if (act === "edit") { editing = b.dataset.n; paintRoutes(SNAP.config); return; }
+  if (act === "cancel") { editing = null; paintRoutes(SNAP.config); return; }
+  if (act === "test") { $("#p-url").value = b.dataset.u; show("pb"); $("#p-go").click(); return; }
+  if (act === "save") {
+    const up = $("#e-up").value.trim();
+    try { await api("/routes/" + encodeURIComponent(b.dataset.n), { method: "PATCH", body: JSON.stringify({ upstream: up }) });
+      editing = null; toast("已更新，立即生效"); refresh(true);
+    } catch (err) { toast(err.message, "e"); }
+    return;
+  }
+  if (act === "del") {
+    if (!confirm(`删除挂载点 ${b.dataset.n}？该路径下的会话会立刻不可用。`)) return;
+    try { await api("/routes/" + encodeURIComponent(b.dataset.n), { method: "DELETE" }); toast("已删除"); refresh(true); }
+    catch (err) { toast(err.message, "e"); }
+  }
+});
+
+$("#n-add").addEventListener("click", async () => {
+  const name = $("#n-name").value.trim(), up = $("#n-up").value.trim();
+  let bad = false;
+  if (!/^[a-z0-9][a-z0-9\-]{0,30}$/.test(name.toLowerCase())) { setErr("n-name", "只能小写字母、数字、连字符，1-31 位"); bad = true; } else setErr("n-name", "");
+  if (!/^https?:\/\//i.test(up) && !/^[a-z0-9.\-]+\.[a-z]{2,}/i.test(up)) { setErr("n-up", "填完整 URL，或至少是 example.com 这样的主机名"); bad = true; } else setErr("n-up", "");
+  if (bad) return;
+  try {
+    const r = await api("/routes", { method: "POST", body: JSON.stringify({ name, upstream: up }) });
+    toast("已挂载 " + r.route.mount + "/ → " + r.route.upstream, "s");
+    $("#n-name").value = ""; $("#n-up").value = ""; $("#n-mount").textContent = "→ /";
+    refresh(true);
+  } catch (err) { toast(err.message, "e"); }
+});
+$("#n-name").addEventListener("input", () => {
+  const n = $("#n-name").value.trim().toLowerCase().replace(/_/g, "-");
+  $("#n-mount").textContent = n ? "→ /" + n + "/" : "→ /";
+});
+function setErr(id, msg) {
+  const f = $("#" + id), e = $("#" + id + "-e");
+  if (!e) return;
+  f.classList.toggle("bad", !!msg); e.textContent = msg; e.classList.toggle("on", !!msg);
+}
+
+/* ================= 参数面板 ================= */
+function swHtml(k, t, d, g, on, over) {
+  return `<div class="sw ${over ? "over" : ""}" data-k="${k}"><div class="t"><b>${esc(t)}</b>
+    <span>${esc(d)} <em>${k}</em></span></div>
+    <label class="tgl"><input type="checkbox" data-f="${k}" ${on ? "checked" : ""}><i></i></label></div>`;
+}
+function numHtml(k, t, unit, lo, hi, hint, val, over) {
+  const v = unit === "MB" ? (val / 1048576) : val;
+  return `<div class="f" style="margin-bottom:11px"><label for="i-${k}">${esc(t)}${over ? ' <span class="tag i">已改</span>' : ""}</label>
+    <div style="display:flex;gap:7px;align-items:center"><input id="i-${k}" data-n="${k}" value="${v}" ${k === "max_connections" ? 'data-restart="1"' : ""}>
+    <span class="u" style="white-space:nowrap">${unit}${k === "max_connections" ? " · 需重启" : ""}</span></div>
+    <span class="u">${esc(hint)} · 允许 ${lo}~${hi}</span><span class="e" id="i-${k}-e"></span></div>`;
+}
+let draft = null;
+function paintConfig(o) {
+  const c = o.config, over = new Set(c.overridden || []);
+  draft = draft || { bools: {}, nums: {} };
+  const groups = { "g-rewrite": "", "g-cookie": "", "g-sec": "" };
+  FLAGS.forEach(([k, t, d, g]) => {
+    const val = (k in draft.bools) ? draft.bools[k] : c.bools[k];
+    groups[g] += swHtml(k, t, d, g, val, over.has(k) && !(k in draft.bools));
+  });
+  Object.keys(groups).forEach(g => { if ($("#" + g).dataset.sig !== groups[g]) $("#" + g).innerHTML = groups[g]; $("#" + g).dataset.sig = groups[g]; });
+  let nh = '<div class="frow" style="align-items:flex-start">';
+  NUMS.forEach(([k, t, u, lo, hi, hint]) => {
+    const raw = (k in draft.nums) ? draft.nums[k] : c.nums[k];
+    nh += numHtml(k, t, u, lo, hi, hint, raw, over.has(k) && !(k in draft.nums));
+  });
+  nh += `<div class="f"><label for="i-dynamic_default_scheme">动态模式默认协议</label>
+    <select id="i-dynamic_default_scheme" data-n="dynamic_default_scheme">
+    ${["https", "http"].map(x => `<option ${((draft.nums.dynamic_default_scheme ?? c.nums.dynamic_default_scheme) === x) ? "selected" : ""}>${x}</option>`).join("")}</select>
+    <span class="u">/proxy/example.com 这种省略协议的写法按它补全</span></div>`;
+  nh += `<div class="f" style="flex:2"><label for="i-user_agent_override">回源 User-Agent</label>
+    <input id="i-user_agent_override" data-n="user_agent_override" value="${esc(c.nums.user_agent_override || "")}" placeholder="留空 = 原样透传访问者的 UA">
+    <span class="u">填 Chrome/131 这类浏览器串，可过 Referer/UA 型防盗链；对 TLS 指纹型无效</span></div>`;
+  nh += "</div>";
+  $("#g-num").innerHTML = nh;
+  $("#s-info").innerHTML = c.saved_at ? `上次落盘 ${ago(c.saved_at)} · <span class="mono">${esc(c.state_path)}</span>` : `尚未落盘 · <span class="mono">${esc(c.state_path)}</span>（重启后回到 env 基线）`;
+  $("#c-frozen").innerHTML = FROZEN.map(([k, v]) => `<div style="margin-bottom:5px"><span class="mono" style="color:var(--ink)">${k}</span> — ${v}</div>`).join("");
+  countDirty();
+}
+function countDirty() {
+  const n = Object.keys(draft.bools).length + Object.keys(draft.nums).length;
+  $("#dirty").textContent = n ? n + " 项待应用" : (new Set((SNAP.config.overridden || [])).size ? "已改动 " + SNAP.config.overridden.length + " 项（相对环境变量基线）" : "未修改");
+  $("#c-save").disabled = !n; $("#c-revert").disabled = !n;
+}
+$("#g-rewrite").addEventListener("change", h); $("#g-cookie").addEventListener("change", h); $("#g-sec").addEventListener("change", h);
+$("#g-num").addEventListener("input", h2); $("#g-num").addEventListener("change", h2);
+function h(e) { const k = e.target.dataset.f; if (!k) return; draft.bools[k] = e.target.checked; e.target.closest(".sw").classList.add("over"); countDirty(); }
+function h2(e) { const k = e.target.dataset.n; if (!k) return; draft.nums[k] = e.target.value; countDirty(); }
+
+$("#c-revert").addEventListener("click", () => { draft = { bools: {}, nums: {} }; paintConfig(SNAP); toast("已放弃未应用的改动"); });
+$("#c-save").addEventListener("click", async () => {
+  const nums = {};
+  for (const [k, v] of Object.entries(draft.nums)) {
+    if (k === "user_agent_override") { nums[k] = String(v).trim(); continue; }
+    if (k === "dynamic_default_scheme") { nums[k] = v; continue; }
+    let x = Number(v);
+    if (k === "html_buffer_limit") x = Math.round(x * 1048576);
+    const spec = NUMS.find(z => z[0] === k);
+    if (isNaN(x)) { setErr("i-" + k, "需要数字"); continue; }
+    if (spec && (x < spec[3] || x > spec[4])) { setErr("i-" + k, `需要在 ${spec[3]}~${spec[4]} 之间`); continue; }
+    setErr("i-" + k, "");
+    nums[k] = x;
+  }
+  const body = { bools: draft.bools, nums };
+  if (!Object.keys(body.bools).length && !Object.keys(body.nums).length) return toast("没有改动", "e");
+  try {
+    const r = await api("/config", { method: "POST", body: JSON.stringify(body) });
+    draft = { bools: {}, nums: {} };
+    toast(`已应用 ${r.changed.length} 项，立即生效`, "s");
+    refresh(true);
+  } catch (err) { toast(err.message, "e"); }
+});
+$("#s-persist").addEventListener("click", async () => { try { const r = await api("/state", { method: "POST", body: JSON.stringify({ action: "save" }) }); toast("已写入 " + r.path, "s"); refresh(true); } catch (e) { toast(e.message, "e"); } });
+$("#s-reload").addEventListener("click", async () => { try { const r = await api("/state", { method: "POST", body: JSON.stringify({ action: "load" }) }); toast(r.note); refresh(true); } catch (e) { toast(e.message, "e"); } });
+$("#s-baseline").addEventListener("click", async () => {
+  if (!confirm("放弃所有运行时改动，回到环境变量定义的基线？（不落盘的话重启本来也会回到基线）")) return;
+  try { await api("/state", { method: "POST", body: JSON.stringify({ action: "reset" }) }); draft = { bools: {}, nums: {} }; toast("已回到基线"); refresh(true); } catch (e) { toast(e.message, "e"); }
+});
+$("#lg-clear-m").addEventListener("click", async () => {
+  if (!confirm("清空计数器与最近请求？")) return;
+  try { await api("/metrics/clear", { method: "POST" }); toast("已清空"); refresh(true); } catch (e) { toast(e.message, "e"); }
+});
+
+/* ================= 探测 ================= */
+const VMAP = { pass: ["v-pass", "可以通过", "静态可达，没看到 JS 挑战或人机校验"], partial: ["v-part", "有条件可用", "存在脚本计算或人机校验，能否走通取决于站点后端"], blocked: ["v-blk", "过不去", "命中绑 IP / TLS 指纹 / 真实浏览器环境的防护"] };
+$("#p-go").addEventListener("click", run);
+$("#p-url").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); run(); } });
+$$(".pt").forEach(a => a.addEventListener("click", e => { e.preventDefault(); $("#p-url").value = a.textContent; run(); }));
+async function run() {
+  const url = $("#p-url").value.trim();
+  if (!url) return setErr("p-url", "先填一个 URL");
+  setErr("p-url", "");
+  const btn = $("#p-go"); btn.disabled = true; btn.textContent = "探测中…";
+  $("#presult").hidden = true;
+  $("#preset").innerHTML = `<div class="verdict"><div class="badge v-part"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v5M12 15v5M4 12h5M15 12h5"/></svg></div>
+    <div><div class="tt">正在以当前反代姿态回源…</div><div class="sub">${esc(url)}</div></div></div>`;
+  try {
+    const r = await api("/probe", { method: "POST", body: JSON.stringify({ url }) });
+    renderProbe(r);
+  } catch (e) {
+    $("#preset").innerHTML = `<div class="verdict"><div class="badge v-blk"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg></div>
+      <div><div class="tt">探测失败</div><div class="sub">${esc(e.message)}</div></div></div>`;
+  } finally { btn.disabled = false; btn.innerHTML = '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20 20"/></svg>开始探测'; }
+}
+function renderProbe(r) {
+  const [cls, tt, sub] = VMAP[r.verdict] || VMAP.partial;
+  const ic = r.verdict === "pass" ? '<path d="M5 12.5l4.5 4.5L19 7.5"/>' : r.verdict === "blocked" ? '<circle cx="12" cy="12" r="8"/><path d="M7 17l10-10"/>' : '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>';
+  const sig = (r.signals || []);
+  $("#preset").innerHTML = "";
+  $("#presult").hidden = false;
+  $("#presult").innerHTML = `
+    <div class="verdict">
+      <div class="badge ${cls}"><svg class="i" viewBox="0 0 24 24">${ic}</svg></div>
+      <div><div class="tt">${esc(tt)}</div><div class="sub">${esc(r.status_hint || sub)}${r.status_detail ? " · " + esc(r.status_detail) : ""}</div></div>
+      <div class="facts">HTTP <b>${esc(r.status)}</b> · <b>${num(r.latency_ms, 0)}</b> ms · <b>${byte(r.bytes)}</b><br>
+        <span class="mono">${esc(r.content_type || "")}</span>${r.server ? " · " + esc(r.server) : ""}<br>${esc((r.final_url || "").slice(0, 60))}</div>
+    </div>
+    <div style="padding:14px 16px;border-bottom:1px solid var(--line)">
+      ${sig.length ? `<table><thead><tr><th>风控产品 / 信号</th><th>层级</th><th>结论</th><th>命中依据</th><th>说明</th></tr></thead><tbody>` +
+      sig.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="tiny">${esc(x.layer)}</td>
+        <td><span class="tag ${x.verdict === "pass" ? "" : x.verdict === "partial" ? "w" : "b"}">${x.verdict === "pass" ? "无碍" : x.verdict === "partial" ? "看情况" : "阻断"}</span></td>
+        <td class="mono tiny">${esc(x.evidence)}</td><td class="tiny" style="color:var(--muted)">${esc(x.note || "")}</td></tr>`).join("") +
+      "</tbody></table>" : '<div class="empty" style="padding:20px"><b>没有命中任何已知风控签名</b>规则表覆盖 Cloudflare / DataDome / PerimeterX / Imperva / Radware / 瑞数 / 加速乐 / 云锁 / 安全狗 / 极验 / 易盾 / 数美 / 阿里云 WAF 等 25+ 条特征</div>'}
+    </div>
+    ${r.cookie_names && r.cookie_names.length ? `<div class="pad tiny" style="border-bottom:1px solid var(--line-2)"><b>会话 cookie：</b><span class="mono">${esc(r.cookie_names.join(", "))}</span></div>` : ""}
+    <div class="pad">
+      <b style="font-size:13px">建议</b>
+      <ul style="margin:8px 0 0 2px;list-style:none">
+      ${(r.notes || []).map(n => `<li style="font-size:12.8px;color:var(--muted);padding:3px 0 3px 15px;position:relative"><span style="position:absolute;left:2px;top:11px;width:5px;height:5px;border-radius:50%;background:var(--accent)"></span>${esc(n)}</li>`).join("")}
+      </ul>
+    </div>`;
+}
+
+/* ================= 会话 ================= */
+function logout() {
+  TOKEN = ""; sessionStorage.removeItem("rp_token");
+  $("#app").classList.remove("on"); $("#login").hidden = false; $("#boot").style.display = "none";
+  setTimeout(() => $("#lgk").focus(), 60);
+}
+$("#logout").addEventListener("click", () => { logout(); toast("已退出，令牌已从本标签页清除"); });
+$("#lgf").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#lgbtn"); btn.disabled = true; btn.textContent = "校验中…";
+  $("#lge").classList.remove("on");
+  try {
+    const r = await api("/login", { method: "POST", body: JSON.stringify({ key: $("#lgk").value }) });
+    TOKEN = r.token; sessionStorage.setItem("rp_token", TOKEN);
+    $("#login").hidden = true;
+    if (r.readonly) $("#lglead").innerHTML = "只读模式：能看指标与日志，改不了配置（写接口需要单独的 <span class='mono'>CONSOLE_KEY</span>）。";
+    await refresh(true);
+    toast(r.readonly ? "已以只读身份进入" : "欢迎回来", "s");
+  } catch (err) {
+    $("#lge").classList.add("on"); $("#lgemsg").textContent = err.message;
+  } finally { btn.disabled = false; btn.textContent = "进入控制台"; }
+});
+
+/* ================= 轮询 ================= */
+async function refresh(force) {
+  if (!TOKEN) return;
+  try {
+    const o = await api("/overview");
+    paint(o);
+    if (!SCHEMA) { try { SCHEMA = await api("/schema"); } catch (e) { SCHEMA = {}; } }
+    stop(); start();
+  } catch (e) {
+    if (force !== true) toast(e.message, "e");
+  }
+}
+function start() { if (!timer) timer = setInterval(() => { if (!document.hidden) refresh(); }, 4000); }
+function stop() { clearInterval(timer); timer = null; }
+$("#refresh").addEventListener("click", () => refresh(true));
+document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); else { refresh(); start(); } });
+setInterval(() => { if (lastOk) $("#p-ago").innerHTML = `<span class="dot"></span>已更新 ${Math.max(0, Math.round(Date.now() / 1000 - lastOk))}s 前`; }, 1000);
+
+/* ================= 启动 ================= */
+(async function boot() {
+  try {
+    const w = await api("/whoami");
+    $("#boot").style.display = "none";
+    if (w.logged_in) { await refresh(true); return; }
+    $("#lgnote").innerHTML = w.console_key_set
+      ? "令牌只存在本标签页的 <code>sessionStorage</code>，不写 Cookie，关闭即失效。"
+      : "未设置 <code>CONSOLE_KEY</code>：此刻可用访客密码 <code>ACCESS_KEY</code> 进入，但控制台为<b>只读</b>。";
+    if (!w.access_key_set && !w.console_key_set) {
+      $("#lgemsg").textContent = "两个密码环境变量都没设，控制台已停用。请在 Railway 设置 CONSOLE_KEY 后 Redeploy。";
+      $("#lge").classList.add("on");
+    }
+    $("#login").hidden = false; setTimeout(() => $("#lgk").focus(), 60);
+  } catch (e) {
+    $("#boot").style.display = "none";
+    $("#lgemsg").textContent = "无法连接服务：" + e.message; $("#lge").classList.add("on");
+    $("#login").hidden = false;
+  }
+})();
+</script>
+</body>
+</html>

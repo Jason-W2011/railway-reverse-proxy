@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.env
+.git
+.venv
+selftest.py
+demo_upstream.py
+README.md
+screenshots/
+rp_state.json
+ui-design-runs/
+**/*.md

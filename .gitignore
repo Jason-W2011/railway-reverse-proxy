@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.local
+*.log
+.DS_Store
+.pytest_cache/
+rp_state.json
+ui-design-runs/
+screenshots/
+_shot_*.png
