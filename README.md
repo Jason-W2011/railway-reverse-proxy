@@ -1,6 +1,7 @@
 # Railway 网站反向代理服务（Python / FastAPI + httpx）
 
-> v1.1：新增两道密码（访客 `ACCESS_KEY` + 控制台 `CONSOLE_KEY`）、在线控制台 `/__rp`（改参数、增删挂载点、看指标日志、探风控）与运行时热更新。
+> v1.2：**跨域跳转也走代理**——上游 302 / `Refresh` / meta refresh 跳到别的域名时改写成 `/proxy/<绝对URL>`，浏览器不离开代理；并新增**访客门户**：打开首页输入域名即可直接代理该站（不用改配置）。
+> v1.1：两道密码（访客 `ACCESS_KEY` + 控制台 `CONSOLE_KEY`）、在线控制台 `/__rp`（改参数、增删挂载点、看指标日志、探风控）与运行时热更新。
 
 一个开箱即用的**通用网站反向代理**：把整个站点（HTML / CSS / 图片 / 接口 / WebSocket）挂到你自己的
 域名下的某个路径前缀，浏览器只看到你的域名。零数据库、零构建步骤，纯环境变量配置，直接部署到 Railway。
@@ -101,6 +102,36 @@ https://你的域名/proxy/?u=https%3A%2F%2Fexample.com%2F
 改写后的页面里所有链接都会带上 `/proxy/https://example.com` 前缀，因此可以像正常浏览一样点下去。
 不想开放就设 `ALLOW_DYNAMIC=false`。
 
+### ②-b 访客门户：在页面上输入域名直接代理
+
+没配根挂载（`DEFAULT_TARGET`）时，**访问 `https://你的域名/` 就是访客门户**：一个大输入框，
+填 `example.com` 或 `https://example.com/path` 回车，浏览器就跳到 `/proxy/<绝对URL>` 打开它，
+效果与手写 `/proxy/...` 完全一样。页面下方还会列出已配置的固定站点快捷入口。
+配了根挂载时 `/` 被目标站占走，门户固定地址是 **`/__rp/home`**（同样受 `ACCESS_KEY` 保护）。
+
+- 设了 `ACCESS_KEY`：先见解锁页，解锁后才是门户（Cookie `rp_ak` 30 天）。
+- `ALLOW_DYNAMIC=false`：输入框置灰并说明原因，固定站点入口照旧可用。
+
+### ②-c 跨域跳转也留在代理里（`PROXY_ALL_REDIRECTS`，默认开）
+
+上游让你「去别处」时，默认把浏览器留在代理里、由代理下一跳去取：
+
+| 上游的跳转 | 改写后的去向 |
+| --- | --- |
+| `302 Location: /login`（同源） | `/demo/login`（照旧） |
+| `302 Location: https://other.com/auth?x=1`（跨域） | `/proxy/https://other.com/auth?x=1` |
+| `Refresh: 0; url=https://other.com/` / `<meta http-equiv="refresh">` | 同上，URL 部分改写 |
+| 页面里的普通外链 `<a href="https://other.com">` | **不改**（只有「跳转」语义才收进代理） |
+
+下一跳取 `other.com` 时仍会过一遍 `BLOCK_PRIVATE_NETWORK` 的 SSRF 检查（私网/环回/元数据地址会被 403），
+所以不会变成打内网的口子。前提是 `ALLOW_DYNAMIC=true`（跨域跳转的去处就是动态入口）：
+动态关闭或 `PROXY_ALL_REDIRECTS=false` 时，跨域跳转原样返回，浏览器直接离开代理。
+控制台 →「代理参数 → 安全」里也能热切这个开关。
+
+> 管不到的情况：脚本里自己写的 `location.href = 'https://other.com'`、`location.replace`、
+> `history.pushState` 之类的**客户端跳转**——纯反向代理改不了 JS 运行时赋值，页面会在浏览器里直接跳走
+> （这是浏览器行为，不是被拦了）。表单 `POST` 到跨域地址同理。这类站需要改页面本身或换浏览器方案。
+
 ### ③ 设了 `ACCESS_KEY` 之后
 
 浏览器第一次访问任何代理路径，会看到解锁页而不是内容：输完密码提交，服务端校验通过就 302 回原地址
@@ -120,7 +151,8 @@ https://你的域名/proxy/?u=https%3A%2F%2Fexample.com%2F
 | `ROUTES` | – | `demo=https://a.com; api=https://b.com` 一行写多条 |
 | `ROUTES_JSON` | – | `[{"mount":"/a","upstream":"https://a.com"}]` |
 | `DEFAULT_TARGET` | – | 挂到根路径，别名 `TARGET` / `UPSTREAM_URL` |
-| `ALLOW_DYNAMIC` | `true` | 是否开放 `/proxy/<url>` |
+| `ALLOW_DYNAMIC` | `true` | 是否开放 `/proxy/<url>`（访客门户的「输入域名」也依赖它） |
+| `PROXY_ALL_REDIRECTS` | `true` | 上游跨域 302 / Refresh / meta refresh 改写为 `/proxy/<绝对URL>`（需 `ALLOW_DYNAMIC=true`） |
 | `DYNAMIC_MOUNT` | `/proxy` | 动态前缀 |
 | `DYNAMIC_DEFAULT_SCHEME` | `https` | 裸主机名（不带协议）时补的协议 |
 
@@ -225,7 +257,7 @@ pip install -r requirements.txt
 cp .env.example .env                # 改两行 ROUTE_DEMO
 python run.py                       # http://127.0.0.1:8080
 
-python selftest.py                  # 111 项端到端断言（三阶段 + 10 组配置组合）
+python selftest.py                  # 129 项端到端断言（三阶段，多组环境变量组合）
 python selftest.py --fast           # 只跑阶段一（主功能）
 python demo_upstream.py 9001        # 单独起「假上游」自己点着玩
 docker build -t rp . && docker run -p 8080:8080 --env-file .env rp
@@ -235,7 +267,7 @@ docker build -t rp . && docker run -p 8080:8080 --env-file .env rp
 改写、302 与 Set-Cookie 改写、Referer/Origin 伪装、GBK 编码、POST body、300KB 大文件流式、动态模式、
 访问密钥与解锁页、控制台登录/只读降级/热改开关/在线增删挂载点/落盘读回/风控探测、SSRF 拦截、
 WebSocket 透传。已在 **FastAPI 0.116 + Starlette 0.46（Py3.12）** 与
-**FastAPI 0.162 + Starlette 1.7（Py3.10）** 两套依赖上跑通全部 111 项；Starlette 1.x 移除了
+**FastAPI 0.162 + Starlette 1.7（Py3.10）** 两套依赖上跑通全部 129 项；Starlette 1.x 移除了
 `add_websocket_route`，差异由 `main.add_ws_route()` 兼容层吸收，所以 Railway 装到新版本也不会起不来。
 
 部署后自检：
@@ -317,6 +349,7 @@ admin.py           # 控制台 API：登录签发、配置读写、挂载点 CRU
 probe.py           # 风控签名规则表与三级判定（pass / partial / blocked）
 static/console.html# 控制台单页（零依赖，内联 CSS/JS/SVG）
 static/gate.html   # 访客解锁页（缺 ACCESS_KEY 时返回）
+static/portal.html # 访客门户：输入域名直接代理（/ 无根挂载时，或 /__rp/home）
 config.py          # 环境变量 -> Settings
 rewriter.py        # HTML/CSS/srcset/meta-refresh 改写 + fetch/XHR shim
 ws_proxy.py        # WebSocket 双向隧道
@@ -325,7 +358,7 @@ railway.toml       # 启动命令 / 健康检查 / 重启策略
 Procfile           # Nixpacks 备用入口
 Dockerfile         # 想用 Dockerfile 构建器时用这个
 .python-version    # Nixpacks 选 Python 3.12
-selftest.py        # 端到端回归测试（111 项，三阶段）
+selftest.py        # 端到端回归测试（129 项，三阶段）
 demo_upstream.py   # 假上游，配合 selftest / 手动验证
 .env.example       # 全量配置注释
 ```

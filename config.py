@@ -205,6 +205,7 @@ _load_dotenv()
 class Settings:
     routes: List[Route] = field(default_factory=list)
     allow_dynamic: bool = True
+    proxy_all_redirects: bool = True
     dynamic_mount: str = "/proxy"
     dynamic_default_scheme: str = "https"
     access_key: str = ""
@@ -245,6 +246,7 @@ def load_settings() -> Settings:
     s = Settings()
     s.routes = parse_routes()
     s.allow_dynamic = _bool("ALLOW_DYNAMIC", True)
+    s.proxy_all_redirects = _bool("PROXY_ALL_REDIRECTS", True)
     s.dynamic_mount = norm_mount(_get("DYNAMIC_MOUNT", "/proxy")) or "/proxy"
     s.dynamic_default_scheme = (_get("DYNAMIC_DEFAULT_SCHEME") or "https").rstrip("://") or "https"
     s.access_key = _get("ACCESS_KEY").strip()

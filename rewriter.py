@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from typing import Optional
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 SKIP_PREFIXES = (
     "#", "data:", "javascript:", "mailto:", "tel:", "blob:", "about:", "file:",
@@ -67,6 +67,7 @@ class URLMapper:
         upstream_base: str = "",
         proxy_origin: str = "",
         proxy_scheme: str = "https",
+        redirect_mount: str = "",
     ) -> None:
         s = urlsplit(target_url)
         self.mount = (mount or "").rstrip("/")
@@ -76,6 +77,9 @@ class URLMapper:
         self.up_base = (upstream_base or "").rstrip("/")
         self.proxy_origin = proxy_origin.rstrip("/")
         self.proxy_scheme = proxy_scheme
+        # 跨域跳转的去处：非空时把「跳到别的域名」也改写成 {redirect_mount}/<绝对URL>
+        # （即动态反代入口），让浏览器继续留在代理里。空串 = 只改写同源跳转。
+        self.redirect_mount = (redirect_mount or "").rstrip("/")
 
     # ---- 基础判定 -------------------------------------------------
     def same_origin(self, url: str) -> bool:
@@ -140,6 +144,37 @@ class URLMapper:
             return None
         return mapped
 
+    # ---- 跳转目标（Location / Refresh / meta refresh） ---------------
+    def map_redirect(self, value: str) -> Optional[str]:
+        """同源跳转照旧改写；enable 了跨域时，跳到别的域名也收进代理。
+
+        只有跳转语义才用它：普通外链（CDN 图片、外站链接）依然保持原样。
+        """
+        mapped = self.map_value(value)
+        if mapped is not None:
+            return mapped
+        if not self.redirect_mount:
+            return None
+        v = (value or "").strip().strip("\"'")
+        if not v:
+            return None
+        try:
+            absolute = urljoin(self.target_url, v)
+        except ValueError:
+            return None
+        s = urlsplit(absolute)
+        if s.scheme not in ("http", "https") or not s.netloc:
+            return None
+        if s.netloc.lower() == self.up_netloc:
+            return None
+        path = quote(s.path or "/", safe="/%:@!$&'()*+,;=~-._")
+        out = f"{self.redirect_mount}/{s.scheme}://{s.netloc}{path}"
+        if s.query:
+            out += "?" + s.query
+        if s.fragment:
+            out += "#" + s.fragment
+        return out
+
 
 # ------------------------------------------------------------------
 # 各类型内容的改写
@@ -190,7 +225,7 @@ def rewrite_html(text: str, mapper: URLMapper, inject_shim: str = "") -> str:
     work = STYLE_BLOCK_RE.sub(style_block_sub, work)
 
     def meta_refresh_sub(m: re.Match) -> str:
-        new = mapper.map_value(m.group("val"))
+        new = mapper.map_redirect(m.group("val"))
         if new is None:
             return m.group(0)
         return f"{m.group('pre')}{m.group('q')}{m.group('head')}{new}{m.group('q')}"

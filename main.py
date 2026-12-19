@@ -23,6 +23,7 @@ import re
 import socket
 import sys
 import time
+from html import escape as html_escape
 from collections import deque
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -47,7 +48,7 @@ except Exception:  # pragma: no cover
         return None
 
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 START_TS = time.time()
 settings: Settings = load_settings()
 
@@ -383,6 +384,18 @@ def apply_headers(resp: Response, pairs: list) -> Response:
     return resp
 
 
+REFRESH_HEADER_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*;\s*url\s*=\s*(.+?)\s*$", re.I)
+
+
+def map_refresh_header(mapper: URLMapper, value: str) -> Optional[str]:
+    """`Refresh: 0; url=...` -> 改写 url 部分（同源走挂载前缀，跨域走动态入口）。"""
+    m = REFRESH_HEADER_RE.match(value or "")
+    if not m:
+        return None
+    new = mapper.map_redirect(m.group(2).strip().strip("\"'"))
+    return f"{m.group(1)}; url={new}" if new else None
+
+
 def collect_response_headers(up: httpx.Response, mapper: URLMapper, rewritten: bool) -> list:
     drop = set(STRIP_RESPONSE)
     if rewritten:
@@ -394,9 +407,12 @@ def collect_response_headers(up: httpx.Response, mapper: URLMapper, rewritten: b
             continue
         if low == "set-cookie":
             headers.append((key, rewrite_set_cookie(value, mapper.mount)))
-        elif low in ("location", "refresh"):
-            # 302 不自动跟随，改写成代理地址后交回浏览器，会话才连贯
-            headers.append((key, mapper.map_value(value) or value))
+        elif low == "location":
+            # 302 不自动跟随，改写成代理地址后交回浏览器，会话才连贯；
+            # 开了 proxy_all_redirects 时，跳到别的域名也收进动态入口，不把浏览器放出去
+            headers.append((key, mapper.map_redirect(value) or value))
+        elif low == "refresh":
+            headers.append((key, map_refresh_header(mapper, value) or value))
         else:
             headers.append((key, value))
     headers.append(("x-reverse-proxy", f"python-rp/{VERSION}"))
@@ -423,12 +439,15 @@ async def forward(request: Request, upstream: str, mount: str, path: str, query:
         mark(403, err=reason)
         return JSONResponse({"error": "target_blocked", "detail": reason}, status_code=403)
 
+    # 跨域跳转要不要收进代理：需要「跨域改写开关」+「动态入口可用」两个都成立
+    redirect_mount = settings.dynamic_mount if (R("proxy_all_redirects") and R("allow_dynamic")) else ""
     mapper = URLMapper(
         mount=mount,
         target_url=target,
         upstream_base=urlsplit(upstream).path.rstrip("/"),
         proxy_origin=proxy_host(request),
         proxy_scheme=proxy_scheme(request),
+        redirect_mount=redirect_mount,
     )
 
     body: object | None = None
@@ -640,14 +659,67 @@ async def gate_page():
     return HTMLResponse(page("gate.html"))
 
 
+def unlocked(request: Request) -> bool:
+    """访客是否已通过 ACCESS_KEY（无密码模式下恒为 True）。"""
+    key = runtime.base.access_key
+    if not key:
+        return True
+    supplied = request.headers.get("x-access-key") or request.cookies.get("rp_ak") or ""
+    return bool(supplied) and hmac.compare_digest(str(supplied), key)
+
+
+def render_portal() -> str:
+    """访客首页：一个「输入域名直接代理」的输入框 + 已配置站点的快捷入口。"""
+    tpl = page("portal.html")
+    dyn_on = bool(R("allow_dynamic"))
+    mounts = [r for r in runtime.public_view()["routes"] if r.get("mount") not in ("", "/")]
+    if mounts:
+        items = "".join(
+            f'<a class="site" href="{html_escape(r["mount"])}/">'
+            f'<b>{html_escape(r["name"] or r["mount"].lstrip("/"))}</b>'
+            f'<span class="path">{html_escape(r["mount"])}/</span>'
+            f'<span class="up">{html_escape(r["upstream"])}</span>'
+            f'<span class="go"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">'
+            f'<path d="M184.49,136,100.34,220.14a12,12,0,0,1-17-17L159,128,83.31,52.81a12,12,0,1,1,17-17l84.15,84.16a12,12,0,0,1,.03,16.93Z"/></svg></span></a>'
+            for r in mounts)
+    else:
+        items = '<p class="none">还没有配置固定站点 —— 直接在上面输入域名就行。</p>'
+    hint = ("输入域名、回车，立刻经本站打开；整页链接、表单、302 都会留在代理里"
+            if dyn_on else
+            "动态反代已被管理员关闭（ALLOW_DYNAMIC=false 或在控制台切掉）。固定站点仍可用。")
+    repl = {
+        "{{DYN_MOUNT}}": html_escape(settings.dynamic_mount),
+        "{{DYN_SCHEME}}": html_escape(settings.dynamic_default_scheme),
+        "{{DYNAMIC_STATE}}": "on" if dyn_on else "off",
+        "{{DYN_DISABLED}}": "" if dyn_on else " disabled",
+        "{{DYN_OFF_CLASS}}": "" if dyn_on else " off",
+        "{{DYN_HINT}}": hint,
+        "{{MOUNTS}}": items,
+        "{{PILL}}": "已解锁" if runtime.base.access_key else "免密模式",
+    }
+    for k, v in repl.items():
+        tpl = tpl.replace(k, v)
+    return tpl
+
+
 @app.get("/", include_in_schema=False)
 async def root(request: Request):
-    # 有根挂载 -> 直接反代目标站首页；否则送控制台
+    # 有根挂载 -> 直接反代目标站首页；没有则给访客门户（输入域名直接代理）
     hit = runtime.resolve("/")
     if hit:
         route, rest = hit
         return await forward(request, route.upstream, route.mount, rest)
-    return RedirectResponse("/__rp", status_code=302)
+    return HTMLResponse(render_portal())
+
+
+@app.get("/__rp/home", include_in_schema=False)
+async def portal(request: Request):
+    # 访客门户的固定地址：配了根挂载（DEFAULT_TARGET）时 "/" 被那个站占走，就从这里进
+    if not unlocked(request):
+        if want_html(request) and runtime.base.show_gate_page and request.method == "GET":
+            return HTMLResponse(page("gate.html"), status_code=401)
+        return JSONResponse({"error": "unauthorized", "detail": "缺少访问密钥，请先解锁"}, status_code=401)
+    return HTMLResponse(render_portal())
 
 
 async def resolve_and_forward(request: Request, path: str) -> Response:

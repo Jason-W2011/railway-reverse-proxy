@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>代理访问 · 输入域名直接打开</title>
+<style>
+/* 访客门户：只做一件事——输入域名，立刻经本站打开它。 */
+:root{
+  --bg:#F5F6F8; --panel:#FFFFFF; --ink:#1B1F26; --muted:#6B7280; --faint:#9AA3B0;
+  --line:#E8EAEE; --line-2:#F1F3F6; --accent:#2563EB; --accent-ink:#1D4ED8; --accent-soft:#EEF3FE;
+  --bad:#E5484D; --bad-ink:#9B1C20; --ok:#0F9D58; --ok-ink:#0A6B3C; --r:6px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{min-height:100vh;background:var(--bg);color:var(--ink);
+  font-family:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:26px 18px 40px}
+
+/* 顶栏 */
+.top{display:flex;align-items:center;gap:10px;margin-bottom:34px}
+.top .mark{width:32px;height:32px;border-radius:8px;flex:none;
+  background:linear-gradient(140deg,#4C8DFF,#1E49B8);display:grid;place-items:center;color:#fff}
+.top .mark svg{width:17px;height:17px}
+.top b{font-size:14.5px;font-weight:650}
+.top b span{display:block;font-size:11.5px;color:var(--faint);font-weight:400;line-height:1.3}
+.top .sp{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 11px;border-radius:999px;
+  font-size:12px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+
+h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-bottom:8px}
+.lead{color:var(--muted);font-size:14.5px;margin-bottom:22px;max-width:560px}
+.lead code{font-family:var(--mono);font-size:12.5px;background:var(--line-2);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--accent-ink)}
+
+/* 输入区 */
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;
+  box-shadow:0 1px 2px rgba(16,24,40,.04),0 12px 30px -24px rgba(16,24,40,.35);
+  display:flex;gap:8px;align-items:center;transition:border-color .12s,box-shadow .12s}
+.box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.box.bad{border-color:var(--bad);box-shadow:0 0 0 3px rgba(229,72,77,.10)}
+.box .ic{color:var(--faint);margin-left:6px;display:grid;place-items:center}
+.box .ic svg{width:18px;height:18px}
+.box input{flex:1;min-width:0;height:44px;border:0;outline:0;background:none;font:inherit;
+  font-size:17px;color:var(--ink);letter-spacing:.01em}
+.box input::placeholder{color:#B3BAC6}
+.box input:disabled{color:var(--faint)}
+.btn{height:44px;padding:0 20px;border:0;border-radius:var(--r);background:var(--accent);color:#fff;
+  font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+  white-space:nowrap;transition:background .12s}
+.btn:hover{background:var(--accent-ink)}
+.btn:disabled{background:#C9D3E6;cursor:not-allowed}
+.btn svg{width:16px;height:16px}
+.err{display:none;margin-top:9px;padding:8px 11px;border-radius:var(--r);font-size:13px;
+  background:rgba(229,72,77,.10);border:1px solid rgba(229,72,77,.25);color:var(--bad-ink)}
+.err.on{display:block}
+.hint{margin-top:11px;color:var(--muted);font-size:12.5px}
+.hint.off{color:#8A4B04}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}
+.chips span{font-size:12px;color:var(--faint);align-self:center;margin-right:2px}
+.chip{height:26px;padding:0 10px;border:1px solid var(--line);background:var(--panel);border-radius:999px;
+  font-size:12px;color:var(--muted);cursor:pointer}
+.chip:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
+.chips.off .chip{opacity:.45;cursor:not-allowed;pointer-events:none}
+
+/* 站点列表 */
+.sec{margin-top:30px}
+.sec h2{font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);
+  margin-bottom:10px;padding-left:2px}
+.site{display:flex;align-items:center;gap:12px;min-height:52px;padding:9px 14px;margin-bottom:8px;
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+.site:hover{text-decoration:none;border-color:#CFD8EA;background:#FBFCFF}
+.site b{font-size:14px;font-weight:620;min-width:74px}
+.site .path{font-family:var(--mono);font-size:12.5px;color:var(--accent-ink);background:var(--accent-soft);
+  padding:1px 7px;border-radius:4px}
+.site .up{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--faint);
+  max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.site .go{color:var(--faint);display:grid;place-items:center}
+.site .go svg{width:15px;height:15px}
+.none{color:var(--faint);font-size:13px;padding:4px 2px}
+.foot{margin-top:34px;display:flex;justify-content:space-between;align-items:center;gap:12px;
+  border-top:1px solid var(--line);padding-top:14px;font-size:12.5px;color:var(--faint)}
+.foot a{color:var(--muted)}
+.foot code{font-family:var(--mono);font-size:11.5px;background:var(--line-2);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+@media(max-width:520px){
+  h1{font-size:24px}
+  .box{flex-wrap:wrap}
+  .box .ic{display:none}
+  .box input{flex-basis:100%;padding-left:6px}
+  .btn{width:100%;justify-content:center}
+  .site .up{display:none}
+}
+</style>
+</head>
+<body data-mount="{{DYN_MOUNT}}" data-scheme="{{DYN_SCHEME}}" data-dyn="{{DYNAMIC_STATE}}">
+<div class="wrap">
+  <div class="top">
+    <div class="mark">
+      <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M237.66,133.66l-96,96A8,8,0,0,1,131.31,232l81.37-81.37H40a8,8,0,0,1,0-16H212.68L131.31,53.26a8,8,0,0,1,11.32-11.32l96,96A8,8,0,0,1,237.66,133.66Z"/></svg>
+    </div>
+    <b>反向代理服务<span>Private Web Reverse Proxy</span></b>
+    <span class="sp"></span>
+    <span class="pill"><i></i><span id="status">{{PILL}}</span></span>
+  </div>
+
+  <h1>输入域名，直接打开</h1>
+  <p class="lead">不用改配置、不用等管理员。把想访问的站点填在下面，点「开始代理」就走本站的
+    反向代理打开它——整页链接、表单提交、302 跳转都会留在代理里。</p>
+
+  <form id="pf" autocomplete="off" novalidate>
+    <div class="box" id="box">
+      <span class="ic"><svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" aria-hidden="true"><circle cx="128" cy="128" r="96"/><path d="M32 128h192M128 32c56 56 56 136 0 192M128 32c-56 56-56 136 0 192"/></svg></span>
+      <input id="dq" name="q" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off"
+             spellcheck="false" placeholder="example.com 或 https://example.com/path"{{DYN_DISABLED}} autofocus>
+      <button class="btn" id="pgo" type="submit"{{DYN_DISABLED}}>
+        开始代理
+        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M184.49,136,100.34,220.14a12,12,0,0,1-17-17L159,128,83.31,52.81a12,12,0,1,1,17-17l84.15,84.16a12,12,0,0,1,.03,16.93Z"/></svg>
+      </button>
+    </div>
+  </form>
+  <div class="err" id="derr" role="alert"></div>
+  <p class="hint{{DYN_OFF_CLASS}}" id="hint">{{DYN_HINT}}</p>
+  <div class="chips{{DYN_OFF_CLASS}}" id="chips">
+    <span>试试：</span>
+    <button class="chip" type="button">example.com</button>
+    <button class="chip" type="button">httpbin.org/html</button>
+    <button class="chip" type="button">developer.mozilla.org</button>
+  </div>
+
+  <div class="sec">
+    <h2>已配置的站点</h2>
+    {{MOUNTS}}
+  </div>
+
+  <div class="foot">
+    <span>不知道密码？找发给你链接的人要 <code>ACCESS_KEY</code>。</span>
+    <a href="/__rp">管理员入口 /__rp</a>
+  </div>
+</div>
+
+<script>
+(function () {
+  var body = document.body;
+  var MOUNT = body.getAttribute("data-mount") || "/proxy";
+  var SCHEME = body.getAttribute("data-scheme") || "https";
+  var DYN_ON = body.getAttribute("data-dyn") === "on";
+  var form = document.getElementById("pf");
+  var box = document.getElementById("box");
+  var inp = document.getElementById("dq");
+  var err = document.getElementById("derr");
+
+  function fail(msg) { err.textContent = msg; err.classList.add("on"); box.classList.add("bad"); inp.focus(); return null; }
+  function clearErr() { err.classList.remove("on"); box.classList.remove("bad"); }
+
+  // 把用户输入规整成绝对 URL；不合法返回 null 并给出原因
+  function normalize(raw) {
+    raw = String(raw || "").trim();
+    if (!raw) return fail("先输入一个域名，比如 example.com");
+    if (/\s/.test(raw)) return fail("域名里不能有空格");
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+      if (!/^https?:\/\//i.test(raw)) return fail("只支持 http:// 或 https:// 开头的地址");
+    } else {
+      raw = SCHEME + "://" + raw;
+    }
+    var u;
+    try { u = new URL(raw); } catch (e) { return fail("这不是一个有效的网址"); }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return fail("只支持 http 或 https");
+    var h = u.hostname || "";
+    if (!h) return fail("没看懂域名，试试 example.com 这种写法");
+    if (h !== "localhost" && h.indexOf(".") < 0 && h.indexOf(":") < 0) {
+      return fail("「" + h + "」看起来不像域名，加上后缀试试，比如 " + h + ".com");
+    }
+    return u.href;
+  }
+
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    if (!DYN_ON) return;
+    clearErr();
+    var url = normalize(inp.value);
+    if (!url) return;
+    // 动态入口：/proxy/<绝对URL>；真正的校验与转发都在服务端
+    location.href = MOUNT + "/" + url;
+  });
+
+  inp.addEventListener("input", clearErr);
+
+  Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (c) {
+    c.addEventListener("click", function () {
+      if (!DYN_ON) return;
+      inp.value = c.textContent.trim();
+      clearErr();
+      form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+  });
+})();
+</script>
+</body>
+</html>

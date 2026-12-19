@@ -479,6 +479,7 @@ const FLAGS = [
   ["block_private_network", "SSRF 私网拦截", "拒绝回源到内网/环回/元数据地址", "g-sec"],
   ["forward_authorization", "透传 Authorization", "关掉可避免把 Bearer 带给上游", "g-sec"],
   ["allow_dynamic", "动态模式 /proxy", "允许临时代理任意 URL（不设密钥=开放代理）", "g-sec"],
+  ["proxy_all_redirects", "跨域跳转也走代理", "上游 302 跳到别的域名时改写到 /proxy/<绝对URL>；需动态模式开启", "g-sec"],
   ["websocket_enabled", "WebSocket 透传", "需要 uvicorn 装了 websockets 才有实际效果", "g-sec"],
   ["strip_cookie_domain", "剥掉 Set-Cookie 的 Domain", "否则 cookie 会被派发到上游真实域而不是本代理", "g-cookie"],
   ["cookie_force_path", "Cookie Path 加挂载前缀", "多个挂载点共存时避免互相串味", "g-cookie"],

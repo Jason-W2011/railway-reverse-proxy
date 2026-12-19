@@ -116,6 +116,19 @@ def phase_main() -> None:
         check("302 不自动跟随", r.status_code == 302, r.status_code)
         check("Location 改写为代理路径", r.headers.get("location") == "/demo/docs/intro.html",
               r.headers.get("location"))
+        # 跨域跳转：上游 302 跳到「别的域名」→ 改写成动态入口 /proxy/<绝对URL>，浏览器留在代理里
+        ext = f"http://127.0.0.2:{UP_HTTP}/next.html?from=ext"
+        r = c.get(f"{BASE}/demo/redir-external")
+        check("跨域 302 不自动跟随", r.status_code == 302, r.status_code)
+        loc = r.headers.get("location", "")
+        check("跨域 Location 改写为动态入口", loc == f"/proxy/{ext}", loc)
+        r = c.get(f"{BASE}{loc}")
+        check("跟随跨域跳转后仍被代理且拿到页面", r.status_code == 200 and "next page" in r.text,
+              f"{r.status_code} {r.text[:120]}")
+        check("跨域跳转后页面里的链接仍指回代理", "/proxy/http://127.0.0.2:" in r.text, r.text[:300])
+        r = c.get(f"{BASE}/demo/refresh-external")
+        check("Refresh 头跨域也改写", r.headers.get("refresh") == f"0; url=/proxy/{ext}",
+              r.headers.get("refresh"))
         cookie = c.get(f"{BASE}/demo/").headers.get("set-cookie", "")
         check("Set-Cookie 去掉 Domain", "Domain=" not in cookie, cookie)
         check("Set-Cookie Path 加挂载前缀", "Path=/demo/" in cookie, cookie)
@@ -237,12 +250,29 @@ def phase_toggles() -> None:
                       follow_redirects=False)
         check("拦云元数据地址", r.status_code in (403, 502, 504), r.text[:120])
 
+    def no_cross(BASE: str) -> None:
+        r = httpx.get(f"{BASE}/x/redir-external", timeout=10, follow_redirects=False)
+        ext = f"http://127.0.0.2:{UP_HTTP}/next.html?from=ext"
+        check("关掉跨域跳转后 Location 原样外链", r.status_code == 302 and r.headers.get("location") == ext,
+              r.headers.get("location"))
+        r = httpx.get(f"{BASE}/x/redirect", timeout=10, follow_redirects=False)
+        check("关掉跨域跳转不影响同源跳转", r.headers.get("location") == "/x/docs/intro.html",
+              r.headers.get("location"))
+
+    def no_dyn_redirect(BASE: str) -> None:
+        # 动态入口被关时，跨域改写没有去处：保留为绝对外链
+        r = httpx.get(f"{BASE}/x/redir-external", timeout=10, follow_redirects=False)
+        ext = f"http://127.0.0.2:{UP_HTTP}/next.html?from=ext"
+        check("动态关闭时跨域 Location 保留原样", r.headers.get("location") == ext, r.headers.get("location"))
+
     with_proxy(9131, {"ALLOW_DYNAMIC": "false", "ROUTE_X": U}, dyn_off)
     with_proxy(9132, {"REWRITE_HTML": "false", "INJECT_SHIM": "false", "ROUTE_X": U}, no_rewrite)
     with_proxy(9133, {"REWRITE_JS": "true", "ROUTE_X": U}, js_rewrite)
     with_proxy(9134, {"ACCESS_KEY": "secret99", "ROUTE_X": U}, keyed)
     with_proxy(9135, {"DEFAULT_TARGET": U}, root_mount)
     with_proxy(9136, {"BLOCK_PRIVATE_NETWORK": "true", "ROUTE_X": U}, ssrf)
+    with_proxy(9131, {"PROXY_ALL_REDIRECTS": "false", "ROUTE_X": U}, no_cross)
+    with_proxy(9132, {"ALLOW_DYNAMIC": "false", "ROUTE_X": U}, no_dyn_redirect)
 
 
 # ---------------------------------------------------------------- 阶段三
@@ -387,10 +417,43 @@ def phase_console() -> None:
         check("全裸机登录 -> 403 停用控制台", r.status_code == 403, r.text[:140])
         check("全裸机读接口 -> 403", httpx.get(A + "/overview", timeout=10).status_code == 403)
 
+    def portal(BASE: str) -> None:
+        # 无根挂载 + 设了 ACCESS_KEY："/" 是访客门户，未解锁先见解锁页
+        h = {"accept": "text/html,application/xhtml+xml"}
+        r = httpx.get(f"{BASE}/", headers=h, timeout=10, follow_redirects=False)
+        check("未解锁访问 / -> 401 解锁页", r.status_code == 401 and "访问密码" in r.text, r.status_code)
+        CK = {"rp_ak": "ak_secret"}
+        r = httpx.get(f"{BASE}/", cookies=CK, timeout=10, follow_redirects=False)
+        check("解锁后 / 是访客门户（不再 302 控制台）", r.status_code == 200 and 'id="dq"' in r.text
+              and "/x/" in r.text and "已配置的站点" in r.text, r.status_code)
+        check("门户带出动态入口与默认协议", 'data-mount="/proxy"' in r.text and 'data-scheme="https"' in r.text
+              and 'data-dyn="on"' in r.text, r.text[:400])
+        check("门户里已配置站点是快捷链接", 'class="site" href="/x/"' in r.text, "")
+        r = httpx.get(f"{BASE}/__rp/home", timeout=10, follow_redirects=False)
+        check("/__rp/home 未解锁 -> 401", r.status_code == 401, r.status_code)
+        r = httpx.get(f"{BASE}/__rp/home", cookies=CK, timeout=10, follow_redirects=False)
+        check("/__rp/home 解锁后可进门户", r.status_code == 200 and 'id="dq"' in r.text, r.status_code)
+        # 门户输入 -> 动态入口真的可用
+        r = httpx.get(f"{BASE}/proxy/http://127.0.0.1:{UP_HTTP}/next.html", cookies=CK, timeout=10,
+                      follow_redirects=False)
+        check("门户引导的 /proxy/<绝对URL> 可打开", r.status_code == 200 and "next page" in r.text,
+              r.status_code)
+
+    def portal_no_dyn(BASE: str) -> None:
+        # 根挂载占走 "/" -> 门户在 /__rp/home；动态关 -> 输入框禁用并提示
+        r = httpx.get(f"{BASE}/", timeout=10, follow_redirects=False)
+        check("根挂载占走 / 仍是原站", r.status_code == 200 and "demo upstream" in r.text, r.status_code)
+        r = httpx.get(f"{BASE}/__rp/home", timeout=10, follow_redirects=False)
+        check("根挂载时 /__rp/home 仍可达门户", r.status_code == 200 and 'id="dq"' in r.text, r.status_code)
+        check("动态关闭时门户禁用输入并说明", r.status_code == 200 and " disabled" in r.text
+              and 'data-dyn="off"' in r.text and "ALLOW_DYNAMIC=false" in r.text, r.text[:300])
+
     with_proxy(9137, {"CONSOLE_KEY": "ck_secret", "ACCESS_KEY": "ak_secret", "STATE_PATH": STATE,
                       "ROUTE_X": U, "AUTO_LOAD_STATE": "false"}, console_api)
     with_proxy(9138, {"ACCESS_KEY": "ak_secret", "ROUTE_X": U}, readonly)
     with_proxy(9139, {"ROUTE_X": U}, naked)
+    with_proxy(9137, {"ACCESS_KEY": "ak_secret", "ROUTE_X": U}, portal)
+    with_proxy(9138, {"DEFAULT_TARGET": U, "ALLOW_DYNAMIC": "false"}, portal_no_dyn)
     if os.path.exists(STATE):
         os.remove(STATE)
 

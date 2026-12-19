@@ -91,6 +91,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"ok": True, "qs": self.path}), "application/json")
         elif path == "/redirect":
             self._send(302, b"", extra={"location": "/docs/intro.html"})
+        elif path == "/redir-external":
+            # 跨域：上游自报 127.0.0.1:X，跳转却指向 127.0.0.2:X（同一台机器上的另一个主机名）
+            p_ = self.server.server_address[1]
+            self._send(302, b"", extra={"location": f"http://127.0.0.2:{p_}/next.html?from=ext"})
+        elif path == "/refresh-external":
+            p_ = self.server.server_address[1]
+            self._send(200, "<html><body>refreshing</body></html>",
+                       extra={"refresh": f"0; url=http://127.0.0.2:{p_}/next.html?from=ext"})
         elif path == "/big":
             payload = b"x" * (300 * 1024)
             self._send(200, payload, "application/octet-stream")
@@ -114,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def http_thread(port):
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)   # 0.0.0.0 让 127.0.0.2 这类别名也能连上
     srv.allow_reuse_address = True
     srv.serve_forever()
 
