@@ -6,7 +6,9 @@
 
 于是对页面里出现的任意 URL 取值 v：
   1. 用 target_url 作为 base 解析成绝对地址（相对路径、./、../ 都能正确处理）
-  2. 只有当解析结果与上游同源时，才改写成 proxy_url 形式；外链保持原样
+  2. 与上游同源 -> 改写成 proxy_url 形式（挂载前缀）
+  3. 跨域绝对地址：默认保持原样；开了全量代理（external_mount 非空）时，
+     改写成 {external_mount}/<绝对URL>（即动态入口），浏览器始终留在代理里
 
 这样即使不注入 <base> 标签，静态资源、表单、CSS、srcset 也能正常工作。
 """
@@ -24,7 +26,7 @@ SKIP_PREFIXES = (
 
 _ATTR_NAMES = (
     "href|src|action|formaction|poster|background|cite|manifest|ping|pingback|"
-    "xlink:href|data-src|data-href|data-original|data-bg|data-url|loading"
+    "xlink:href|data-src|data-href|data-original|data-bg|data-url"
 )
 
 ATTR_RE = re.compile(
@@ -68,6 +70,7 @@ class URLMapper:
         proxy_origin: str = "",
         proxy_scheme: str = "https",
         redirect_mount: str = "",
+        external_mount: str = "",
     ) -> None:
         s = urlsplit(target_url)
         self.mount = (mount or "").rstrip("/")
@@ -80,6 +83,9 @@ class URLMapper:
         # 跨域跳转的去处：非空时把「跳到别的域名」也改写成 {redirect_mount}/<绝对URL>
         # （即动态反代入口），让浏览器继续留在代理里。空串 = 只改写同源跳转。
         self.redirect_mount = (redirect_mount or "").rstrip("/")
+        # 全量代理的去处：非空时，页面里所有跨域 http(s) URL（链接、图片、脚本、
+        # CSS url()、fetch/XHR）都改写成 {external_mount}/<绝对URL>。空串 = 跨域资源保持原样。
+        self.external_mount = (external_mount or "").rstrip("/")
 
     # ---- 基础判定 -------------------------------------------------
     def same_origin(self, url: str) -> bool:
@@ -144,22 +150,22 @@ class URLMapper:
             return None
         return mapped
 
-    # ---- 跳转目标（Location / Refresh / meta refresh） ---------------
-    def map_redirect(self, value: str) -> Optional[str]:
-        """同源跳转照旧改写；enable 了跨域时，跳到别的域名也收进代理。
-
-        只有跳转语义才用它：普通外链（CDN 图片、外站链接）依然保持原样。
-        """
-        mapped = self.map_value(value)
-        if mapped is not None:
-            return mapped
-        if not self.redirect_mount:
+    # ---- 跨域 URL 收进动态入口 ---------------------------------------
+    def _external(self, value: str, mount: str) -> Optional[str]:
+        """把跨域绝对 URL 改写成 {mount}/<绝对URL>；非 http(s)、缺主机、同源都返回 None。"""
+        if not mount:
             return None
         v = (value or "").strip().strip("\"'")
         if not v:
             return None
+        low = v.lower()
+        if low.startswith(SKIP_PREFIXES) or low.startswith(("ws://", "wss://")):
+            return None
+        probe = v
+        if v.startswith("//"):
+            probe = (self.up_scheme or "https") + ":" + v
         try:
-            absolute = urljoin(self.target_url, v)
+            absolute = urljoin(self.target_url, probe)
         except ValueError:
             return None
         s = urlsplit(absolute)
@@ -168,12 +174,32 @@ class URLMapper:
         if s.netloc.lower() == self.up_netloc:
             return None
         path = quote(s.path or "/", safe="/%:@!$&'()*+,;=~-._")
-        out = f"{self.redirect_mount}/{s.scheme}://{s.netloc}{path}"
+        out = f"{mount}/{s.scheme}://{s.netloc}{path}"
         if s.query:
             out += "?" + s.query
         if s.fragment:
             out += "#" + s.fragment
         return out
+
+    # ---- 跳转目标（Location / Refresh / meta refresh） ---------------
+    def map_redirect(self, value: str) -> Optional[str]:
+        """同源跳转照旧改写；开了跨域时，跳到别的域名也收进代理。"""
+        mapped = self.map_value(value)
+        if mapped is not None:
+            return mapped
+        return self._external(value, self.redirect_mount)
+
+    # ---- 页面里的链接与资源（全量代理开关） ---------------------------
+    def map_external(self, value: str) -> Optional[str]:
+        """跨域 URL -> {external_mount}/<绝对URL>；external_mount 为空时返回 None。"""
+        return self._external(value, self.external_mount)
+
+    def map_any(self, value: str) -> Optional[str]:
+        """同源优先走挂载前缀；开了全量代理时，跨域 http(s) URL 也改走动态入口。"""
+        mapped = self.map_value(value)
+        if mapped is not None:
+            return mapped
+        return self.map_external(value)
 
 
 # ------------------------------------------------------------------
@@ -191,7 +217,7 @@ def rewrite_html(text: str, mapper: URLMapper, inject_shim: str = "") -> str:
     work = HTML_COMMENT_RE.sub(_stash, text)
 
     def attr_sub(m: re.Match) -> str:
-        new = mapper.map_value(m.group("val"))
+        new = mapper.map_any(m.group("val"))
         if new is None:
             return m.group(0)
         return f"{m.group('pre')}{m.group('q')}{new}{m.group('q')}"
@@ -206,7 +232,7 @@ def rewrite_html(text: str, mapper: URLMapper, inject_shim: str = "") -> str:
                 items.append(part)
                 continue
             bits = stripped.split(None, 1)
-            new = mapper.map_value(bits[0]) or bits[0]
+            new = mapper.map_any(bits[0]) or bits[0]
             items.append((" ".join([new] + bits[1:])) if len(bits) > 1 else new)
         return f"{m.group('pre')}{m.group('q')}{', '.join(items)}{m.group('q')}"
 
@@ -255,7 +281,7 @@ def _rewrite_css(css: str, mapper: URLMapper) -> Optional[str]:
 
     def sub(m: re.Match) -> str:
         nonlocal changed
-        new = mapper.map_value(m.group("val"))
+        new = mapper.map_any(m.group("val"))
         if new is None:
             return m.group(0)
         changed = True
@@ -272,7 +298,7 @@ def rewrite_css(text: str, mapper: URLMapper) -> str:
 
 def rewrite_xml(text: str, mapper: URLMapper) -> str:
     def sub(m: re.Match) -> str:
-        new = mapper.map_value(m.group("val"))
+        new = mapper.map_any(m.group("val"))
         return m.group(0) if new is None else f"{m.group('pre')}{m.group('q')}{new}{m.group('q')}"
 
     return re.sub(
@@ -284,7 +310,10 @@ def rewrite_xml(text: str, mapper: URLMapper) -> str:
 
 
 def rewrite_js_text(text: str, mapper: URLMapper) -> str:
-    """把 JS 源码里同源的绝对 URL 换成代理路径（保守：只处理带引号的完整 URL）。"""
+    """把 JS 源码里的绝对 URL 换成代理路径（保守：只处理带引号的完整 URL）。
+
+    默认只管同源 URL；开了全量代理（external_mount 非空）时，跨域绝对 URL 也一并改写。
+    """
     origin_variants = [
         f"{mapper.up_scheme}://{mapper.up_netloc}",
         f"//{mapper.up_netloc}",
@@ -294,6 +323,9 @@ def rewrite_js_text(text: str, mapper: URLMapper) -> str:
 
     def sub(m: re.Match) -> str:
         q, url = m.group("q"), m.group("val")
+        if mapper.external_mount:
+            new = mapper.map_any(url)
+            return f"{q}{new}{q}" if new else m.group(0)
         for variant in origin_variants:
             if url.startswith(variant):
                 new = mapper.map_value(url)
@@ -310,17 +342,22 @@ def rewrite_js_text(text: str, mapper: URLMapper) -> str:
 SHIM_TEMPLATE = """<script data-rp-shim>
 (function () {
   var BASE = %(mount)s;            /* 代理挂载前缀，'' 表示挂在根路径 */
+  var EXT = %(ext)s;               /* 非空时：跨域 http(s) 请求也改走 EXT/<绝对URL>（全量代理） */
   if (window.__RP_SHIM__) return;
   window.__RP_SHIM__ = true;
   window.__RP_BASE__ = BASE;
   function fix(u) {
     try {
       if (!u || typeof u !== 'string') return u;
-      if (/^(data|blob|javascript|mailto|tel|about|ws|wss):|^#/i.test(u)) return u;
+      if (/^(data|blob|javascript|mailto|tel|about):|^#/i.test(u)) return u;
+      if (/^wss?:/i.test(u)) return u;                        /* WebSocket 不走 HTTP 入口 */
       var abs = new URL(u, location.href);
-      if (abs.origin !== location.origin) return u;          /* 外链不动 */
-      if (BASE && (abs.pathname === BASE || abs.pathname.indexOf(BASE + '/') === 0)) return u;
-      return BASE + abs.pathname + abs.search + abs.hash;
+      if (abs.origin === location.origin) {
+        if (BASE && (abs.pathname === BASE || abs.pathname.indexOf(BASE + '/') === 0)) return u;
+        return BASE + abs.pathname + abs.search + abs.hash;
+      }
+      if (EXT && /^https?:$/i.test(abs.protocol)) return EXT + '/' + abs.href;   /* 跨域也收进代理 */
+      return u;
     } catch (e) { return u; }
   }
   var _fetch = window.fetch;
@@ -347,14 +384,26 @@ SHIM_TEMPLATE = """<script data-rp-shim>
     var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
     if (!a) return;
     var raw = a.getAttribute('href');
-    if (!raw || raw.charAt(0) === '#' || /^([a-z][a-z0-9+.-]*:|\\/\\/)/i.test(raw)) return;
+    if (!raw || raw.charAt(0) === '#') return;
+    if (/^([a-z][a-z0-9+.-]*:|\\/\\/)/i.test(raw)) {
+      /* 绝对地址：没开全量代理就不动外链；开了就把跨域 http(s) 链接改到 EXT 下再过代理 */
+      if (!EXT) return;
+      try {
+        var abs2 = new URL(raw, location.href);
+        if (abs2.origin !== location.origin && /^https?:$/i.test(abs2.protocol)) {
+          a.setAttribute('href', EXT + '/' + abs2.href);
+        }
+      } catch (e) {}
+      return;
+    }
     try { var abs = new URL(raw, location.href); a.setAttribute('href', fix(abs.href)); } catch (e) {}
   }, true);
 })();
 </script>"""
 
 
-def build_shim(mount: str) -> str:
+def build_shim(mount: str, external_mount: str = "") -> str:
     import json as _json
 
-    return SHIM_TEMPLATE % {"mount": _json.dumps(mount or "")}
+    return SHIM_TEMPLATE % {"mount": _json.dumps(mount or ""),
+                            "ext": _json.dumps(external_mount or "")}

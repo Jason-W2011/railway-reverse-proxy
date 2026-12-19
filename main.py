@@ -48,7 +48,7 @@ except Exception:  # pragma: no cover
         return None
 
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 START_TS = time.time()
 settings: Settings = load_settings()
 
@@ -439,8 +439,10 @@ async def forward(request: Request, upstream: str, mount: str, path: str, query:
         mark(403, err=reason)
         return JSONResponse({"error": "target_blocked", "detail": reason}, status_code=403)
 
-    # 跨域跳转要不要收进代理：需要「跨域改写开关」+「动态入口可用」两个都成立
-    redirect_mount = settings.dynamic_mount if (R("proxy_all_redirects") and R("allow_dynamic")) else ""
+    # 跨域改写都落到动态入口 /proxy/<绝对URL>，前提是动态入口可用
+    dyn_ready = bool(R("allow_dynamic"))
+    redirect_mount = settings.dynamic_mount if (R("proxy_all_redirects") and dyn_ready) else ""
+    external_mount = settings.dynamic_mount if (R("proxy_all_links") and dyn_ready) else ""
     mapper = URLMapper(
         mount=mount,
         target_url=target,
@@ -448,6 +450,7 @@ async def forward(request: Request, upstream: str, mount: str, path: str, query:
         proxy_origin=proxy_host(request),
         proxy_scheme=proxy_scheme(request),
         redirect_mount=redirect_mount,
+        external_mount=external_mount,
     )
 
     body: object | None = None
@@ -517,7 +520,8 @@ async def forward(request: Request, upstream: str, mount: str, path: str, query:
         try:
             text, enc = decode_body(bytes(buf), up.headers.get("content-type", ""))
             if kind == "html":
-                text = rewrite_html(text, mapper, build_shim(mapper.mount) if R("inject_shim") else "")
+                text = rewrite_html(text, mapper,
+                                    build_shim(mapper.mount, mapper.external_mount) if R("inject_shim") else "")
             elif kind == "css":
                 text = rewrite_css(text, mapper)
             elif kind == "js":
@@ -659,6 +663,29 @@ async def gate_page():
     return HTMLResponse(page("gate.html"))
 
 
+# 访客门户上的搜索引擎首页（点一下 = 经 /proxy/<绝对URL> 打开，不用再手输域名）
+PORTAL_ENGINES = (
+    ("Google", "https://www.google.com/"),
+    ("Bing", "https://www.bing.com/"),
+    ("百度", "https://www.baidu.com/"),
+    ("搜狗", "https://www.sogou.com/"),
+    ("360 搜索", "https://www.so.com/"),
+    ("神马搜索", "https://m.sm.cn/"),
+    ("头条搜索", "https://so.toutiao.com/"),
+    ("DuckDuckGo", "https://duckduckgo.com/"),
+    ("Yandex", "https://yandex.com/"),
+    ("Yahoo", "https://search.yahoo.com/"),
+    ("Naver", "https://search.naver.com/"),
+    ("Ecosia", "https://www.ecosia.org/"),
+    ("Brave", "https://search.brave.com/"),
+    ("Startpage", "https://www.startpage.com/"),
+    ("Qwant", "https://www.qwant.com/"),
+    ("Mojeek", "https://www.mojeek.com/"),
+    ("Ask", "https://www.ask.com/"),
+    ("AOL", "https://search.aol.com/"),
+)
+
+
 def unlocked(request: Request) -> bool:
     """访客是否已通过 ACCESS_KEY（无密码模式下恒为 True）。"""
     key = runtime.base.access_key
@@ -687,7 +714,21 @@ def render_portal() -> str:
     hint = ("输入域名、回车，立刻经本站打开；整页链接、表单、302 都会留在代理里"
             if dyn_on else
             "动态反代已被管理员关闭（ALLOW_DYNAMIC=false 或在控制台切掉）。固定站点仍可用。")
+    engines = []
+    for name, url in PORTAL_ENGINES:
+        host = urlsplit(url).netloc
+        icon = ('<span class="go"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">'
+                '<path d="M184.49,136,100.34,220.14a12,12,0,0,1-17-17L159,128,83.31,52.81a12,12,0,1,1,17-17'
+                'l84.15,84.16a12,12,0,0,1,.03,16.93Z"/></svg></span>')
+        if dyn_on:
+            href = f'{settings.dynamic_mount}/{url}'
+            engines.append(f'<a class="engine" href="{html_escape(href)}" title="经代理打开 {html_escape(url)}">'
+                           f'<b>{html_escape(name)}</b><span class="host">{html_escape(host)}</span>{icon}</a>')
+        else:
+            engines.append(f'<span class="engine off" title="动态模式已关闭">'
+                           f'<b>{html_escape(name)}</b><span class="host">{html_escape(host)}</span></span>')
     repl = {
+        "{{ENGINES}}": "".join(engines),
         "{{DYN_MOUNT}}": html_escape(settings.dynamic_mount),
         "{{DYN_SCHEME}}": html_escape(settings.dynamic_default_scheme),
         "{{DYNAMIC_STATE}}": "on" if dyn_on else "off",

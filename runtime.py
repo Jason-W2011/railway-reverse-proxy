@@ -32,7 +32,7 @@ NUM_FIELDS: Dict[str, tuple] = {
     "user_agent_override": (str, None),
 }
 BOOL_FIELDS = (
-    "allow_dynamic", "proxy_all_redirects", "rewrite_html", "rewrite_css", "rewrite_xml", "rewrite_js_text",
+    "allow_dynamic", "proxy_all_redirects", "proxy_all_links", "rewrite_html", "rewrite_css", "rewrite_xml", "rewrite_js_text",
     "inject_shim", "rewrite_origin_headers", "strip_cookie_domain", "cookie_force_path",
     "strip_cookie_secure", "websocket_enabled", "block_private_network",
     "forward_authorization",

@@ -1,5 +1,6 @@
 # Railway 网站反向代理服务（Python / FastAPI + httpx）
 
+> v1.3：**全量代理**——页面里的跨域链接、图片、脚本、iframe、CSS `url()`、fetch/XHR 一律改写成 `/proxy/<绝对URL>`，点搜索结果也会留在代理里；访客门户新增 **18 个搜索引擎首页**入口，点一下直接进，不用再手输域名。
 > v1.2：**跨域跳转也走代理**——上游 302 / `Refresh` / meta refresh 跳到别的域名时改写成 `/proxy/<绝对URL>`，浏览器不离开代理；并新增**访客门户**：打开首页输入域名即可直接代理该站（不用改配置）。
 > v1.1：两道密码（访客 `ACCESS_KEY` + 控制台 `CONSOLE_KEY`）、在线控制台 `/__rp`（改参数、增删挂载点、看指标日志、探风控）与运行时热更新。
 
@@ -111,6 +112,7 @@ https://你的域名/proxy/?u=https%3A%2F%2Fexample.com%2F
 
 - 设了 `ACCESS_KEY`：先见解锁页，解锁后才是门户（Cookie `rp_ak` 30 天）。
 - `ALLOW_DYNAMIC=false`：输入框置灰并说明原因，固定站点入口照旧可用。
+- 输入框下面是**搜索引擎目录**（Google、Bing、百度、搜狗、360、神马、头条、DuckDuckGo、Yandex、Yahoo、Naver、Ecosia、Brave、Startpage、Qwant、Mojeek、Ask、AOL 共 18 个），每个磁贴直接链到 `/proxy/<该引擎首页>`，点一下就进代理后的搜索引擎，再也不用回头输域名。
 
 ### ②-c 跨域跳转也留在代理里（`PROXY_ALL_REDIRECTS`，默认开）
 
@@ -121,7 +123,7 @@ https://你的域名/proxy/?u=https%3A%2F%2Fexample.com%2F
 | `302 Location: /login`（同源） | `/demo/login`（照旧） |
 | `302 Location: https://other.com/auth?x=1`（跨域） | `/proxy/https://other.com/auth?x=1` |
 | `Refresh: 0; url=https://other.com/` / `<meta http-equiv="refresh">` | 同上，URL 部分改写 |
-| 页面里的普通外链 `<a href="https://other.com">` | **不改**（只有「跳转」语义才收进代理） |
+| 页面里的普通外链 `<a href="https://other.com">` | 不归这一节管——由 `PROXY_ALL_LINKS`（默认开）改写成 `/proxy/https://other.com`，见 ②-d |
 
 下一跳取 `other.com` 时仍会过一遍 `BLOCK_PRIVATE_NETWORK` 的 SSRF 检查（私网/环回/元数据地址会被 403），
 所以不会变成打内网的口子。前提是 `ALLOW_DYNAMIC=true`（跨域跳转的去处就是动态入口）：
@@ -130,7 +132,28 @@ https://你的域名/proxy/?u=https%3A%2F%2Fexample.com%2F
 
 > 管不到的情况：脚本里自己写的 `location.href = 'https://other.com'`、`location.replace`、
 > `history.pushState` 之类的**客户端跳转**——纯反向代理改不了 JS 运行时赋值，页面会在浏览器里直接跳走
-> （这是浏览器行为，不是被拦了）。表单 `POST` 到跨域地址同理。这类站需要改页面本身或换浏览器方案。
+> （这是浏览器行为，不是被拦了）。这类站需要改页面本身或换浏览器方案。
+
+### ②-d 全量代理：页面里所有跨域链接与资源都走代理（`PROXY_ALL_LINKS`，默认开）
+
+`PROXY_ALL_REDIRECTS` 只管「跳转」，`PROXY_ALL_LINKS` 则把**页面正文里**的跨域地址也收进来：
+
+| 页面里的写法 | 改写后 |
+| --- | --- |
+| `<a href="https://other.com/a?x=1#top">`（含 `//other.com/...` 协议相对） | `/proxy/https://other.com/a?x=1#top` |
+| `<img src>` / `<script src>` / `<iframe src>` / `<video poster>` / `srcset` / `data-src` 等 | 同上 |
+| `<form action="https://other.com/login">` | 同上（POST 也会经代理转发） |
+| `<style>` / style 属性 / 外部 CSS 里的 `url(https://cdn.../x.png)`、`@import` | 同上 |
+| 页面 JS 运行时发出的跨域 `fetch()` / `XHR` / `sendBeacon`（由注入的 shim 改写） | 同上 |
+| `href="mailto:"`、`javascript:`、`data:`、`#锚点`、`ws://`/`wss://` | 不动 |
+| 跨域 `<script type="module">`、`integrity="sha384-..."` 校验的资源 | 资源会经代理返回，但 SRI 哈希对不上（我们可能改写了 CSS/JS），会被浏览器拦下；这类站点把 `PROXY_ALL_LINKS=false` 更好 |
+
+效果：在代理后的 Bing 里搜一个词，结果链接、图片、样式全部落在 `/proxy/...` 下，点进结果页还是你的域名。
+前提同样是 `ALLOW_DYNAMIC=true`：动态入口关闭或 `PROXY_ALL_LINKS=false` 时，跨域地址保持原样直连。
+控制台 →「代理参数 → 安全」可热切。
+
+> 注意：全量代理意味着**浏览别人网站时，它的图片/脚本/CDN 流量都记在你 Railway 的流量账单上**；
+> 而且所有资源都先经 Railway 再回源，页面会比直连慢一点。只在需要时开，或对固定站点关掉它。
 
 ### ③ 设了 `ACCESS_KEY` 之后
 
@@ -153,6 +176,7 @@ https://你的域名/proxy/?u=https%3A%2F%2Fexample.com%2F
 | `DEFAULT_TARGET` | – | 挂到根路径，别名 `TARGET` / `UPSTREAM_URL` |
 | `ALLOW_DYNAMIC` | `true` | 是否开放 `/proxy/<url>`（访客门户的「输入域名」也依赖它） |
 | `PROXY_ALL_REDIRECTS` | `true` | 上游跨域 302 / Refresh / meta refresh 改写为 `/proxy/<绝对URL>`（需 `ALLOW_DYNAMIC=true`） |
+| `PROXY_ALL_LINKS` | `true` | 页面里的跨域链接/图片/脚本/iframe/CSS/fetch 也改写成 `/proxy/<绝对URL>`（需 `ALLOW_DYNAMIC=true`） |
 | `DYNAMIC_MOUNT` | `/proxy` | 动态前缀 |
 | `DYNAMIC_DEFAULT_SCHEME` | `https` | 裸主机名（不带协议）时补的协议 |
 
@@ -257,7 +281,7 @@ pip install -r requirements.txt
 cp .env.example .env                # 改两行 ROUTE_DEMO
 python run.py                       # http://127.0.0.1:8080
 
-python selftest.py                  # 129 项端到端断言（三阶段，多组环境变量组合）
+python selftest.py                  # 139 项端到端断言（三阶段，多组环境变量组合）
 python selftest.py --fast           # 只跑阶段一（主功能）
 python demo_upstream.py 9001        # 单独起「假上游」自己点着玩
 docker build -t rp . && docker run -p 8080:8080 --env-file .env rp
@@ -267,7 +291,7 @@ docker build -t rp . && docker run -p 8080:8080 --env-file .env rp
 改写、302 与 Set-Cookie 改写、Referer/Origin 伪装、GBK 编码、POST body、300KB 大文件流式、动态模式、
 访问密钥与解锁页、控制台登录/只读降级/热改开关/在线增删挂载点/落盘读回/风控探测、SSRF 拦截、
 WebSocket 透传。已在 **FastAPI 0.116 + Starlette 0.46（Py3.12）** 与
-**FastAPI 0.162 + Starlette 1.7（Py3.10）** 两套依赖上跑通全部 129 项；Starlette 1.x 移除了
+**FastAPI 0.162 + Starlette 1.7（Py3.10）** 两套依赖上跑通全部 139 项；Starlette 1.x 移除了
 `add_websocket_route`，差异由 `main.add_ws_route()` 兼容层吸收，所以 Railway 装到新版本也不会起不来。
 
 部署后自检：
@@ -358,7 +382,7 @@ railway.toml       # 启动命令 / 健康检查 / 重启策略
 Procfile           # Nixpacks 备用入口
 Dockerfile         # 想用 Dockerfile 构建器时用这个
 .python-version    # Nixpacks 选 Python 3.12
-selftest.py        # 端到端回归测试（129 项，三阶段）
+selftest.py        # 端到端回归测试（139 项，三阶段）
 demo_upstream.py   # 假上游，配合 selftest / 手动验证
 .env.example       # 全量配置注释
 ```

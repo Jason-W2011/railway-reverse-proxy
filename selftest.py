@@ -91,7 +91,10 @@ def phase_main() -> None:
         check("绝对路径 /assets/style.css 已改写", 'href="/demo/assets/style.css"' in html)
         check("相对路径 ./favicon.ico 已改写", 'href="/demo/favicon.ico"' in html)
         check("锚点 #sec2 保留", 'href="/demo/docs/intro.html#sec2"' in html)
-        check("外链不被改写", "https://example.com/outbound" in html and "//cdn.example.com/x.js" in html)
+        check("外链默认也改走动态入口（PROXY_ALL_LINKS）",
+              'href="/proxy/https://example.com/outbound"' in html
+              and 'href="/proxy/http://cdn.example.com/x.js"' in html, html[:900])
+        check("shim 带上全量代理开关 EXT", 'var EXT = "/proxy"' in html, "")
         check("srcset 已改写", "/demo/assets/logo@2x.png 2x" in html)
         check("data-src 懒加载已改写", 'data-src="/demo/assets/lazy.png"' in html)
         check("form action 已改写", 'action="/demo/search"' in html)
@@ -103,7 +106,7 @@ def phase_main() -> None:
         r = c.get(f"{BASE}/demo/assets/style.css")
         check("CSS @font-face 改写", "url(/demo/assets/f.woff2)" in r.text.replace("'", ""))
         check("CSS 相对 url 按 CSS 自身地址解析", "/demo/assets/images/x.png" in r.text)
-        check("CSS 外链不动", "https://cdn.example.com/y.png" in r.text)
+        check("CSS 外链也改走动态入口", "url(/proxy/https://cdn.example.com/y.png)" in r.text.replace("'", ""), r.text[:300])
 
         r = c.get(f"{BASE}/demo/app.js")
         check("JS 默认不改写绝对 URL", f"fetch('http://127.0.0.1:{UP_HTTP}/api/data')" in r.text, r.text[:200])
@@ -201,6 +204,11 @@ def phase_toggles() -> None:
         r = httpx.get(f"{BASE}/proxy/?u={U}/", timeout=10, follow_redirects=False)
         check("ALLOW_DYNAMIC=false 关闭动态模式", r.status_code == 403 and "dynamic_disabled" in r.text,
               r.status_code)
+        # 动态入口关掉后跨域改写无处可去：外链保持原样，同源照旧
+        html = httpx.get(f"{BASE}/x/", timeout=10).text
+        check("动态关闭时外链保持原样", 'href="https://example.com/outbound"' in html
+              and "/proxy/https://" not in html, html[:300])
+        check("动态关闭时同源链接照旧改写", 'href="/x/assets/style.css"' in html, html[:200])
 
     def no_rewrite(BASE: str) -> None:
         r = httpx.get(f"{BASE}/x/", timeout=10, follow_redirects=False)
@@ -271,7 +279,22 @@ def phase_toggles() -> None:
     with_proxy(9134, {"ACCESS_KEY": "secret99", "ROUTE_X": U}, keyed)
     with_proxy(9135, {"DEFAULT_TARGET": U}, root_mount)
     with_proxy(9136, {"BLOCK_PRIVATE_NETWORK": "true", "ROUTE_X": U}, ssrf)
+    def no_all_links(BASE: str) -> None:
+        html = httpx.get(f"{BASE}/x/", timeout=10).text
+        css = httpx.get(f"{BASE}/x/assets/style.css", timeout=10).text
+        check("PROXY_ALL_LINKS=false 外链保持原样",
+              'href="https://example.com/outbound"' in html and 'href="//cdn.example.com/x.js"' in html
+              and "/proxy/https://" not in html, html[:300])
+        check("PROXY_ALL_LINKS=false 同源照旧改写", 'href="/x/assets/style.css"' in html, html[:200])
+        check("PROXY_ALL_LINKS=false CSS 外链不动", "url(https://cdn.example.com/y.png)" in css.replace("'", ""),
+              css[:200])
+        check("PROXY_ALL_LINKS=false shim 不带 EXT", 'var EXT = ""' in html, "")
+        check("PROXY_ALL_LINKS=false 不影响跨域 302 改写（仍是 /proxy/…）",
+              httpx.get(f"{BASE}/x/redir-external", timeout=10, follow_redirects=False).headers.get("location", "")
+              .startswith("/proxy/http://127.0.0.2:"), "")
+
     with_proxy(9131, {"PROXY_ALL_REDIRECTS": "false", "ROUTE_X": U}, no_cross)
+    with_proxy(9132, {"PROXY_ALL_LINKS": "false", "ROUTE_X": U}, no_all_links)
     with_proxy(9132, {"ALLOW_DYNAMIC": "false", "ROUTE_X": U}, no_dyn_redirect)
 
 
@@ -429,6 +452,11 @@ def phase_console() -> None:
         check("门户带出动态入口与默认协议", 'data-mount="/proxy"' in r.text and 'data-scheme="https"' in r.text
               and 'data-dyn="on"' in r.text, r.text[:400])
         check("门户里已配置站点是快捷链接", 'class="site" href="/x/"' in r.text, "")
+        check("门户内嵌搜索引擎目录，入口都指向 /proxy/<绝对URL>",
+              'class="engine" href="/proxy/https://www.bing.com/"' in r.text
+              and 'class="engine" href="/proxy/https://www.baidu.com/"' in r.text
+              and 'class="engine" href="/proxy/https://duckduckgo.com/"' in r.text
+              and r.text.count('class="engine"') >= 12, r.text.count('class="engine"'))
         r = httpx.get(f"{BASE}/__rp/home", timeout=10, follow_redirects=False)
         check("/__rp/home 未解锁 -> 401", r.status_code == 401, r.status_code)
         r = httpx.get(f"{BASE}/__rp/home", cookies=CK, timeout=10, follow_redirects=False)
@@ -447,6 +475,8 @@ def phase_console() -> None:
         check("根挂载时 /__rp/home 仍可达门户", r.status_code == 200 and 'id="dq"' in r.text, r.status_code)
         check("动态关闭时门户禁用输入并说明", r.status_code == 200 and " disabled" in r.text
               and 'data-dyn="off"' in r.text and "ALLOW_DYNAMIC=false" in r.text, r.text[:300])
+        check("动态关闭时搜索引擎目录置灰且不带链接", 'class="engine off"' in r.text
+              and 'href="/proxy/https://www.bing.com/"' not in r.text, r.text[:300])
 
     with_proxy(9137, {"CONSOLE_KEY": "ck_secret", "ACCESS_KEY": "ak_secret", "STATE_PATH": STATE,
                       "ROUTE_X": U, "AUTO_LOAD_STATE": "false"}, console_api)

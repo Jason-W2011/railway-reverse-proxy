@@ -61,12 +61,18 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
 .err.on{display:block}
 .hint{margin-top:11px;color:var(--muted);font-size:12.5px}
 .hint.off{color:#8A4B04}
-.chips{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}
-.chips span{font-size:12px;color:var(--faint);align-self:center;margin-right:2px}
-.chip{height:26px;padding:0 10px;border:1px solid var(--line);background:var(--panel);border-radius:999px;
-  font-size:12px;color:var(--muted);cursor:pointer}
-.chip:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
-.chips.off .chip{opacity:.45;cursor:not-allowed;pointer-events:none}
+/* 搜索引擎目录 */
+.engines{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.engine{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;column-gap:6px;align-items:center;
+  padding:9px 11px 9px 13px;min-height:54px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+.engine:hover{text-decoration:none;border-color:#CFD8EA;background:#FBFCFF}
+.engine:hover .go{color:var(--accent)}
+.engine b{grid-column:1;font-size:14px;font-weight:620;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.engine .host{grid-column:1;font-family:var(--mono);font-size:11px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.engine .go{grid-column:2;grid-row:1 / span 2;color:#C3CAD6;display:grid;place-items:center}
+.engine .go svg{width:14px;height:14px}
+.engine.off{opacity:.45;cursor:not-allowed;background:transparent}
+.engine.off:hover{border-color:var(--line);background:transparent}
 
 /* 站点列表 */
 .sec{margin-top:30px}
@@ -83,6 +89,7 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
 .site .go{color:var(--faint);display:grid;place-items:center}
 .site .go svg{width:15px;height:15px}
 .none{color:var(--faint);font-size:13px;padding:4px 2px}
+@media(max-width:640px){.engines{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .foot{margin-top:34px;display:flex;justify-content:space-between;align-items:center;gap:12px;
   border-top:1px solid var(--line);padding-top:14px;font-size:12.5px;color:var(--faint)}
 .foot a{color:var(--muted)}
@@ -110,7 +117,7 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
 
   <h1>输入域名，直接打开</h1>
   <p class="lead">不用改配置、不用等管理员。把想访问的站点填在下面，点「开始代理」就走本站的
-    反向代理打开它——整页链接、表单提交、302 跳转都会留在代理里。</p>
+    反向代理打开它——页面里的链接、图片、脚本、表单和 302 跳转都会继续留在代理里。</p>
 
   <form id="pf" autocomplete="off" novalidate>
     <div class="box" id="box">
@@ -125,11 +132,9 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
   </form>
   <div class="err" id="derr" role="alert"></div>
   <p class="hint{{DYN_OFF_CLASS}}" id="hint">{{DYN_HINT}}</p>
-  <div class="chips{{DYN_OFF_CLASS}}" id="chips">
-    <span>试试：</span>
-    <button class="chip" type="button">example.com</button>
-    <button class="chip" type="button">httpbin.org/html</button>
-    <button class="chip" type="button">developer.mozilla.org</button>
+  <div class="sec">
+    <h2>搜索引擎 · 点一下直接进</h2>
+    <div class="engines">{{ENGINES}}</div>
   </div>
 
   <div class="sec">
@@ -190,14 +195,6 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
 
   inp.addEventListener("input", clearErr);
 
-  Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (c) {
-    c.addEventListener("click", function () {
-      if (!DYN_ON) return;
-      inp.value = c.textContent.trim();
-      clearErr();
-      form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit", { cancelable: true }));
-    });
-  });
 })();
 </script>
 </body>
