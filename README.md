@@ -1,5 +1,6 @@
 # Railway 网站反向代理服务（Python / FastAPI + httpx）
 
+> v1.4：解锁后落到 `/` 门户会**自动前往代理版 Bing**（点输入框或「留在此页」即可取消，留在门户改输别的域名）；其余搜索引擎实测都不可用，门户只保留 **Bing** 一个入口。
 > v1.3：**全量代理**——页面里的跨域链接、图片、脚本、iframe、CSS `url()`、fetch/XHR 一律改写成 `/proxy/<绝对URL>`，点搜索结果也会留在代理里；访客门户新增 **18 个搜索引擎首页**入口，点一下直接进，不用再手输域名。
 > v1.2：**跨域跳转也走代理**——上游 302 / `Refresh` / meta refresh 跳到别的域名时改写成 `/proxy/<绝对URL>`，浏览器不离开代理；并新增**访客门户**：打开首页输入域名即可直接代理该站（不用改配置）。
 > v1.1：两道密码（访客 `ACCESS_KEY` + 控制台 `CONSOLE_KEY`）、在线控制台 `/__rp`（改参数、增删挂载点、看指标日志、探风控）与运行时热更新。
@@ -112,7 +113,8 @@ https://你的域名/proxy/?u=https%3A%2F%2Fexample.com%2F
 
 - 设了 `ACCESS_KEY`：先见解锁页，解锁后才是门户（Cookie `rp_ak` 30 天）。
 - `ALLOW_DYNAMIC=false`：输入框置灰并说明原因，固定站点入口照旧可用。
-- 输入框下面是**搜索引擎目录**（Google、Bing、百度、搜狗、360、神马、头条、DuckDuckGo、Yandex、Yahoo、Naver、Ecosia、Brave、Startpage、Qwant、Mojeek、Ask、AOL 共 18 个），每个磁贴直接链到 `/proxy/<该引擎首页>`，点一下就进代理后的搜索引擎，再也不用回头输域名。
+- 输入框下面只有一个 **Bing** 入口（实测 Google 吃机房 IP 验证码、其余引擎多被风控或需 JS，都不可用，已全部移除），链到 `/proxy/https://www.bing.com/`。
+- **解锁后自动前往 Bing**：访问 `/` 落到门户时，页面 0.9 秒后自动跳到代理版 Bing（顶上有蓝色提示条）；点输入框、点「留在此页，输入其它域名」或任何按钮就取消跳转。同一个标签页只自动跳一次，从 Bing 按返回不会被反复弹走；`/__rp/home` 门户不自动跳。
 
 ### ②-c 跨域跳转也留在代理里（`PROXY_ALL_REDIRECTS`，默认开）
 
@@ -281,7 +283,7 @@ pip install -r requirements.txt
 cp .env.example .env                # 改两行 ROUTE_DEMO
 python run.py                       # http://127.0.0.1:8080
 
-python selftest.py                  # 139 项端到端断言（三阶段，多组环境变量组合）
+python selftest.py                  # 141 项端到端断言（三阶段，多组环境变量组合）
 python selftest.py --fast           # 只跑阶段一（主功能）
 python demo_upstream.py 9001        # 单独起「假上游」自己点着玩
 docker build -t rp . && docker run -p 8080:8080 --env-file .env rp
@@ -291,7 +293,7 @@ docker build -t rp . && docker run -p 8080:8080 --env-file .env rp
 改写、302 与 Set-Cookie 改写、Referer/Origin 伪装、GBK 编码、POST body、300KB 大文件流式、动态模式、
 访问密钥与解锁页、控制台登录/只读降级/热改开关/在线增删挂载点/落盘读回/风控探测、SSRF 拦截、
 WebSocket 透传。已在 **FastAPI 0.116 + Starlette 0.46（Py3.12）** 与
-**FastAPI 0.162 + Starlette 1.7（Py3.10）** 两套依赖上跑通全部 139 项；Starlette 1.x 移除了
+**FastAPI 0.162 + Starlette 1.7（Py3.10）** 两套依赖上跑通全部 141 项；Starlette 1.x 移除了
 `add_websocket_route`，差异由 `main.add_ws_route()` 兼容层吸收，所以 Railway 装到新版本也不会起不来。
 
 部署后自检：
@@ -382,7 +384,7 @@ railway.toml       # 启动命令 / 健康检查 / 重启策略
 Procfile           # Nixpacks 备用入口
 Dockerfile         # 想用 Dockerfile 构建器时用这个
 .python-version    # Nixpacks 选 Python 3.12
-selftest.py        # 端到端回归测试（139 项，三阶段）
+selftest.py        # 端到端回归测试（141 项，三阶段）
 demo_upstream.py   # 假上游，配合 selftest / 手动验证
 .env.example       # 全量配置注释
 ```

@@ -48,7 +48,7 @@ except Exception:  # pragma: no cover
         return None
 
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 START_TS = time.time()
 settings: Settings = load_settings()
 
@@ -663,26 +663,11 @@ async def gate_page():
     return HTMLResponse(page("gate.html"))
 
 
-# 访客门户上的搜索引擎首页（点一下 = 经 /proxy/<绝对URL> 打开，不用再手输域名）
+# 访客门户的搜索引擎入口：实测只有 Bing 能直接出结果（Google 吃机房 IP 验证码，其余大多被风控/需 JS），
+# 所以只保留 Bing，并作为解锁后的默认落点。
+PORTAL_START = "https://www.bing.com/"
 PORTAL_ENGINES = (
-    ("Google", "https://www.google.com/"),
-    ("Bing", "https://www.bing.com/"),
-    ("百度", "https://www.baidu.com/"),
-    ("搜狗", "https://www.sogou.com/"),
-    ("360 搜索", "https://www.so.com/"),
-    ("神马搜索", "https://m.sm.cn/"),
-    ("头条搜索", "https://so.toutiao.com/"),
-    ("DuckDuckGo", "https://duckduckgo.com/"),
-    ("Yandex", "https://yandex.com/"),
-    ("Yahoo", "https://search.yahoo.com/"),
-    ("Naver", "https://search.naver.com/"),
-    ("Ecosia", "https://www.ecosia.org/"),
-    ("Brave", "https://search.brave.com/"),
-    ("Startpage", "https://www.startpage.com/"),
-    ("Qwant", "https://www.qwant.com/"),
-    ("Mojeek", "https://www.mojeek.com/"),
-    ("Ask", "https://www.ask.com/"),
-    ("AOL", "https://search.aol.com/"),
+    ("Bing", PORTAL_START),
 )
 
 
@@ -695,8 +680,12 @@ def unlocked(request: Request) -> bool:
     return bool(supplied) and hmac.compare_digest(str(supplied), key)
 
 
-def render_portal() -> str:
-    """访客首页：一个「输入域名直接代理」的输入框 + 已配置站点的快捷入口。"""
+def render_portal(auto_start: bool = False) -> str:
+    """访客首页：一个「输入域名直接代理」的输入框 + Bing 入口 + 已配置站点。
+
+    auto_start=True（解锁后落到 "/" 的门户）时，页面会自动前往代理后的 Bing；
+    点输入框/任何控件即可取消，留在门户改输别的域名。
+    """
     tpl = page("portal.html")
     dyn_on = bool(R("allow_dynamic"))
     mounts = [r for r in runtime.public_view()["routes"] if r.get("mount") not in ("", "/")]
@@ -727,8 +716,11 @@ def render_portal() -> str:
         else:
             engines.append(f'<span class="engine off" title="动态模式已关闭">'
                            f'<b>{html_escape(name)}</b><span class="host">{html_escape(host)}</span></span>')
+    start_url = f"{settings.dynamic_mount}/{PORTAL_START}" if (auto_start and dyn_on) else ""
     repl = {
         "{{ENGINES}}": "".join(engines),
+        "{{SOLO_CLASS}}": " solo" if len(PORTAL_ENGINES) == 1 else "",
+        "{{AUTO_URL}}": html_escape(start_url),
         "{{DYN_MOUNT}}": html_escape(settings.dynamic_mount),
         "{{DYN_SCHEME}}": html_escape(settings.dynamic_default_scheme),
         "{{DYNAMIC_STATE}}": "on" if dyn_on else "off",
@@ -750,7 +742,7 @@ async def root(request: Request):
     if hit:
         route, rest = hit
         return await forward(request, route.upstream, route.mount, rest)
-    return HTMLResponse(render_portal())
+    return HTMLResponse(render_portal(auto_start=True))
 
 
 @app.get("/__rp/home", include_in_schema=False)

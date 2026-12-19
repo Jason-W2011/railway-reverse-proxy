@@ -452,15 +452,20 @@ def phase_console() -> None:
         check("门户带出动态入口与默认协议", 'data-mount="/proxy"' in r.text and 'data-scheme="https"' in r.text
               and 'data-dyn="on"' in r.text, r.text[:400])
         check("门户里已配置站点是快捷链接", 'class="site" href="/x/"' in r.text, "")
-        check("门户内嵌搜索引擎目录，入口都指向 /proxy/<绝对URL>",
+        check("门户搜索引擎只剩 Bing，入口指向 /proxy/https://www.bing.com/",
               'class="engine" href="/proxy/https://www.bing.com/"' in r.text
-              and 'class="engine" href="/proxy/https://www.baidu.com/"' in r.text
-              and 'class="engine" href="/proxy/https://duckduckgo.com/"' in r.text
-              and r.text.count('class="engine"') >= 12, r.text.count('class="engine"'))
+              and r.text.count('class="engine"') == 1
+              and "/proxy/https://www.baidu.com/" not in r.text
+              and "/proxy/https://www.google.com/" not in r.text
+              and "/proxy/https://duckduckgo.com/" not in r.text, r.text.count('class="engine"'))
+        check("解锁后落到门户会自动前往代理版 Bing（可取消）",
+              'data-auto="/proxy/https://www.bing.com/"' in r.text and 'id="autonote"' in r.text
+              and "留在此页，输入其它域名" in r.text, "")
         r = httpx.get(f"{BASE}/__rp/home", timeout=10, follow_redirects=False)
         check("/__rp/home 未解锁 -> 401", r.status_code == 401, r.status_code)
         r = httpx.get(f"{BASE}/__rp/home", cookies=CK, timeout=10, follow_redirects=False)
         check("/__rp/home 解锁后可进门户", r.status_code == 200 and 'id="dq"' in r.text, r.status_code)
+        check("/__rp/home 不自动跳转（只有 / 门户自动去 Bing）", 'data-auto=""' in r.text, "")
         # 门户输入 -> 动态入口真的可用
         r = httpx.get(f"{BASE}/proxy/http://127.0.0.1:{UP_HTTP}/next.html", cookies=CK, timeout=10,
                       follow_redirects=False)
@@ -475,7 +480,7 @@ def phase_console() -> None:
         check("根挂载时 /__rp/home 仍可达门户", r.status_code == 200 and 'id="dq"' in r.text, r.status_code)
         check("动态关闭时门户禁用输入并说明", r.status_code == 200 and " disabled" in r.text
               and 'data-dyn="off"' in r.text and "ALLOW_DYNAMIC=false" in r.text, r.text[:300])
-        check("动态关闭时搜索引擎目录置灰且不带链接", 'class="engine off"' in r.text
+        check("动态关闭时搜索引擎入口置灰且不带链接", 'class="engine off"' in r.text
               and 'href="/proxy/https://www.bing.com/"' not in r.text, r.text[:300])
 
     with_proxy(9137, {"CONSOLE_KEY": "ck_secret", "ACCESS_KEY": "ak_secret", "STATE_PATH": STATE,

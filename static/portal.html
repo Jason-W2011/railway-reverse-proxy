@@ -61,8 +61,17 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
 .err.on{display:block}
 .hint{margin-top:11px;color:var(--muted);font-size:12.5px}
 .hint.off{color:#8A4B04}
+.autonote{margin-top:11px;padding:9px 12px;border-radius:var(--r);font-size:13px;
+  background:var(--accent-soft);border:1px solid #D5E1FB;color:var(--accent-ink);
+  display:flex;align-items:center;gap:8px}
+.autonote a{color:var(--accent-ink);text-decoration:underline;cursor:pointer}
+.autonote .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
 /* 搜索引擎目录 */
 .engines{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.engines.solo{grid-template-columns:1fr}
+.engines.solo .engine{min-height:60px;padding:12px 18px 12px 16px}
+.engines.solo .engine b{font-size:16px}
+.engines.solo .engine .host{font-size:12px}
 .engine{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;column-gap:6px;align-items:center;
   padding:9px 11px 9px 13px;min-height:54px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--ink)}
 .engine:hover{text-decoration:none;border-color:#CFD8EA;background:#FBFCFF}
@@ -104,7 +113,7 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
 }
 </style>
 </head>
-<body data-mount="{{DYN_MOUNT}}" data-scheme="{{DYN_SCHEME}}" data-dyn="{{DYNAMIC_STATE}}">
+<body data-mount="{{DYN_MOUNT}}" data-scheme="{{DYN_SCHEME}}" data-dyn="{{DYNAMIC_STATE}}" data-auto="{{AUTO_URL}}">
 <div class="wrap">
   <div class="top">
     <div class="mark">
@@ -132,9 +141,10 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
   </form>
   <div class="err" id="derr" role="alert"></div>
   <p class="hint{{DYN_OFF_CLASS}}" id="hint">{{DYN_HINT}}</p>
+  <div class="autonote" id="autonote" hidden><span class="dot"></span><span>解锁成功，正在前往 Bing 搜索…</span><a id="autostay" href="#">留在此页，输入其它域名</a></div>
   <div class="sec">
     <h2>搜索引擎 · 点一下直接进</h2>
-    <div class="engines">{{ENGINES}}</div>
+    <div class="engines{{SOLO_CLASS}}">{{ENGINES}}</div>
   </div>
 
   <div class="sec">
@@ -181,6 +191,35 @@ h1{font-size:30px;font-weight:680;letter-spacing:-.02em;line-height:1.25;margin-
       return fail("「" + h + "」看起来不像域名，加上后缀试试，比如 " + h + ".com");
     }
     return u.href;
+  }
+
+  // 解锁后自动前往 Bing：稍等片刻让页面稳定；用户一点输入框/控件就取消
+  var AUTO = body.getAttribute("data-auto") || "";
+  var stay = document.getElementById("autostay");
+  var autoTimer = null, cancelled = false;
+  function cancelAuto() {
+    cancelled = true;
+    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    var n = document.getElementById("autonote");
+    if (n) n.hidden = true;
+  }
+  document.addEventListener("focusin", function (ev) { if (ev.target && ev.target.id === "dq") cancelAuto(); }, true);
+  document.addEventListener("pointerdown", function (ev) {
+    if (ev.target && ev.target.id === "autostay") { ev.preventDefault(); cancelAuto(); return; }
+    if (ev.target && ev.target.closest && ev.target.closest(".site, .engine, .btn")) cancelAuto();
+  }, true);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.target && ev.target.id === "dq") cancelAuto();
+  }, true);
+  if (stay) stay.addEventListener("click", function (ev) { ev.preventDefault(); cancelAuto(); inp.focus(); });
+  if (AUTO && DYN_ON) {
+    var done = false;
+    try { done = sessionStorage.getItem("rp_auto_bing") === "1"; sessionStorage.setItem("rp_auto_bing", "1"); } catch (e) {}
+    if (!done) {
+      var n = document.getElementById("autonote");
+      if (n) n.hidden = false;
+      autoTimer = setTimeout(function () { if (!cancelled) location.replace(AUTO); }, 900);
+    }
   }
 
   form.addEventListener("submit", function (ev) {
